@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Диалоги подтверждения</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap');
+
+:root {
+  --bg:            #121212;
+  --bg-elev:       #1a1a1a;
+  --bg-overlay:    rgba(0, 0, 0, 0.65);
+  --bg-hover:      #1f1f1f;
+  --border:        #262626;
+  --border-soft:   #1e1e1e;
+  --text:          #e6e6e6;
+  --text-muted:    #8a8a8a;
+  --text-dim:      #5c5c5c;
+  --accent:        #5b8def;
+  --accent-soft:   rgba(91, 141, 239, 0.14);
+  --red:           #e5484d;
+  --red-soft:      rgba(229, 72, 77, 0.12);
+  --orange:        #e57a3a;
+  --orange-soft:   rgba(229, 122, 58, 0.12);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100%;
+}
+
+.page {
+  padding: 40px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.page-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 32px;
+  letter-spacing: -0.2px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slot-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-dim);
+}
+
+.viewport {
+  background: #0e0e0e;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 32px 24px;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ——— диалог ——— */
+.dialog {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px 22px 18px;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.5),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+/* иконка */
+.dialog-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.dialog-icon svg { width: 22px; height: 22px; }
+
+.dialog-icon.is-neutral {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.dialog-icon.is-danger {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.dialog-icon.is-warning {
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+
+/* текст */
+.dialog-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+  letter-spacing: -0.1px;
+  line-height: 1.3;
+}
+
+.dialog-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-bottom: 20px;
+}
+
+.dialog-desc .name {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.dialog-desc .accent {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* кнопки */
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+  white-space: nowrap;
+}
+
+.btn.is-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.btn.is-ghost:hover { color: var(--text); border-color: #333; }
+
+.btn.is-primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn.is-primary:hover { background: #4a7ee0; }
+
+.btn.is-danger {
+  background: var(--red);
+  color: #fff;
+}
+
+.btn.is-danger:hover { background: #d13c41; }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <div class="page-title">Диалоги подтверждения</div>
+
+  <div class="grid">
+
+    <!-- 1. Удаление видео -->
+    <div class="slot">
+      <div class="slot-label">Удаление видео</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-danger">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              <path d="M10 11v6M14 11v6"/>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Удалить видео?</div>
+          <div class="dialog-desc">
+            <span class="name">«Big Buck Bunny — Blender Foundation»</span> будет удалено из библиотеки вместе с превью и заметками. Действие нельзя отменить.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-danger"><span>Удалить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Массовое удаление -->
+    <div class="slot">
+      <div class="slot-label">Массовое удаление</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-danger">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="3 6 5 6 21 6"/>
+              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+              <path d="M10 11v6M14 11v6"/>
+              <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Удалить 50 видео?</div>
+          <div class="dialog-desc">
+            Все выбранные видео будут удалены из библиотеки вместе с превью и заметками. Действие нельзя отменить.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-danger"><span>Удалить 50</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Удаление тега -->
+    <div class="slot">
+      <div class="slot-label">Удаление тега</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-danger">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+              <circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none"/>
+              <line x1="17" y1="7" x2="22" y2="12"/>
+              <line x1="22" y1="7" x2="17" y2="12"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Удалить тег?</div>
+          <div class="dialog-desc">
+            Тег <span class="name">«музыка»</span> будет убран у <span class="accent">14 видео</span>. Сами видео останутся в библиотеке.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-danger"><span>Удалить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Слияние тегов -->
+    <div class="slot">
+      <div class="slot-label">Слияние тегов</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-neutral">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="12" r="5"/>
+              <circle cx="16" cy="12" r="5"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Слить теги?</div>
+          <div class="dialog-desc">
+            Все видео с тегом <span class="name">«музыка»</span> получат тег <span class="name">«музыкальное»</span>. Тег «музыка» будет удалён.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-primary"><span>Слить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Отмена загрузки -->
+    <div class="slot">
+      <div class="slot-label">Отмена загрузки</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-warning">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Отменить загрузку?</div>
+          <div class="dialog-desc">
+            Загрузка <span class="name">«Обзор архитектуры локальной видеотеки»</span> будет прервана. Временные файлы удалятся.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Нет</span></div>
+            <div class="btn is-danger"><span>Отменить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 6. Прервать импорт -->
+    <div class="slot">
+      <div class="slot-label">Прервать импорт</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-warning">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Прервать импорт?</div>
+          <div class="dialog-desc">
+            Импорт будет остановлен. Часть данных может не сохраниться.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Продолжить</span></div>
+            <div class="btn is-danger"><span>Прервать</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 7. Сброс настроек -->
+    <div class="slot">
+      <div class="slot-label">Сброс настроек</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-neutral">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="1 4 1 10 7 10"/>
+              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Сбросить настройки?</div>
+          <div class="dialog-desc">
+            Все настройки вернутся к значениям по умолчанию. Библиотека не будет затронута.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-primary"><span>Сбросить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 8. Выход без сохранения -->
+    <div class="slot">
+      <div class="slot-label">Выход без сохранения</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-warning">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Выйти без сохранения?</div>
+          <div class="dialog-desc">
+            Внесённые изменения не будут сохранены.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Остаться</span></div>
+            <div class="btn is-danger"><span>Выйти</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 9. Добавление тега к нескольким видео (опционально) -->
+    <div class="slot">
+      <div class="slot-label">Добавление тега к видео</div>
+      <div class="viewport">
+        <div class="dialog">
+          <div class="dialog-icon is-neutral">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+              <line x1="12" y1="8" x2="12" y2="14"/>
+              <line x1="9" y1="11" x2="15" y2="11"/>
+            </svg>
+          </div>
+          <div class="dialog-title">Добавить тег?</div>
+          <div class="dialog-desc">
+            Тег <span class="name">«музыка»</span> будет добавлен к <span class="accent">50 видео</span>.
+          </div>
+          <div class="dialog-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-primary"><span>Добавить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+</body>
+</html>

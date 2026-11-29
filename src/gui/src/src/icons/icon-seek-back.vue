@@ -1,0 +1,15 @@
+<script setup lang="ts">
+
+</script>
+
+<template>
+	<div class="icon-seek-back">
+		<svg width="15" height="15" viewBox="0 0 15 15" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M6.875 10.625 3.75 7.5l3.125-3.125m4.375 6.25L8.125 7.5l3.125-3.125" stroke-width="1.125" stroke-linecap="round" stroke-linejoin="round" stroke="currentColor"/></svg>
+	</div>
+</template>
+
+<style>
+	.icon-seek-back{
+		display: flex;
+	}
+</style>

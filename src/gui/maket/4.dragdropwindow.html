@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Drop Overlay</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap');
+
+:root {
+  --bg:          #121212;
+  --text-muted:  #a8a8a8;
+  --text-dim:    #6a6a6a;
+  --accent:      #5b8def;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* фейковый контент под оверлеем (для реалистичности превью) */
+.fake-content {
+  position: fixed;
+  inset: 0;
+  background:
+    radial-gradient(circle at 20% 30%, #1c1c1c 0%, transparent 40%),
+    radial-gradient(circle at 70% 70%, #1a1a1a 0%, transparent 45%),
+    #0e0e0e;
+}
+
+.fake-content::before,
+.fake-content::after {
+  content: '';
+  position: absolute;
+  border-radius: 8px;
+  background: #1a1a1a;
+}
+
+.fake-content::before {
+  top: 60px; left: 80px; right: 80px;
+  height: 200px;
+}
+
+.fake-content::after {
+  top: 300px; left: 80px; right: 80px; height: 160px;
+}
+
+/* оверлей на весь экран */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+/* пунктирная рамка */
+.drop-frame {
+  position: absolute;
+  inset: 32px;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  pointer-events: none;
+}
+
+/* контент по центру */
+.drop-content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  text-align: center;
+  padding: 0 24px;
+}
+
+.drop-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  background: rgba(91, 141, 239, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+
+.drop-icon svg {
+  width: 32px;
+  height: 32px;
+}
+
+.drop-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: #fff;
+  letter-spacing: -0.2px;
+}
+
+.drop-subtitle {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.drop-subtitle .dot {
+  margin: 0 6px;
+  color: var(--text-dim);
+}
+</style>
+</head>
+<body>
+
+  <!-- фейковый контент, чтобы затемнение было видно -->
+  <div class="fake-content"></div>
+
+  <!-- оверлей -->
+  <div class="overlay">
+    <div class="drop-frame"></div>
+    <div class="drop-content">
+      <div class="drop-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v14"></path>
+          <polyline points="6 11 12 17 18 11"></polyline>
+          <line x1="4" y1="21" x2="20" y2="21"></line>
+        </svg>
+      </div>
+      <div class="drop-title">Сбросьте файлы сюда</div>
+      <div class="drop-subtitle">MP4<span class="dot">·</span>можно несколько сразу</div>
+    </div>
+  </div>
+
+</body>
+</html>

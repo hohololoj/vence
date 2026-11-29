@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Ошибка</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: #121212;
+    color: #e6e6e6;
+    font-family: -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .error-screen {
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 32px;
+  }
+
+  .error-box {
+    max-width: 520px;
+    width: 100%;
+    background: #1a1a1a;
+    border: 1px solid #262626;
+    border-radius: 12px;
+    padding: 32px;
+    text-align: center;
+  }
+
+  .error-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: rgba(229, 72, 77, 0.12);
+    color: #e5484d;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0 auto 20px;
+  }
+
+  .error-icon svg {
+    width: 28px;
+    height: 28px;
+  }
+
+  .error-title {
+    font-size: 20px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    letter-spacing: -0.2px;
+  }
+
+  .error-desc {
+    font-size: 13px;
+    color: #8a8a8a;
+    line-height: 1.5;
+    margin-bottom: 24px;
+  }
+
+  .error-message {
+    background: #121212;
+    border: 1px solid #262626;
+    border-radius: 8px;
+    padding: 14px 16px;
+    text-align: left;
+    margin-bottom: 24px;
+  }
+
+  .error-message-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.6px;
+    color: #5c5c5c;
+    margin-bottom: 8px;
+  }
+
+  .error-message-text {
+    font-family: 'Consolas', 'Monaco', monospace;
+    font-size: 12px;
+    color: #e6e6e6;
+    line-height: 1.6;
+    word-break: break-word;
+    white-space: pre-wrap;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .error-actions {
+    display: flex;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 38px;
+    padding: 0 16px;
+    border-radius: 8px;
+    border: 1px solid transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .btn.is-ghost {
+    background: transparent;
+    border-color: #262626;
+    color: #8a8a8a;
+  }
+
+  .btn.is-ghost:hover {
+    color: #e6e6e6;
+    border-color: #333;
+  }
+
+  .btn.is-primary {
+    background: #5b8def;
+    color: #fff;
+  }
+
+  .btn.is-primary:hover {
+    background: #4a7ee0;
+  }
+</style>
+</head>
+<body>
+
+  <div class="error-screen">
+    <div class="error-box">
+
+      <div class="error-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"/>
+          <line x1="12" y1="8" x2="12" y2="12"/>
+          <line x1="12" y1="16" x2="12.01" y2="16"/>
+        </svg>
+      </div>
+
+      <h1 class="error-title">Не удалось запустить Vence</h1>
+
+      <p class="error-desc">
+        При инициализации произошла ошибка. Приложение не может продолжить работу.
+      </p>
+
+      <div class="error-message">
+        <div class="error-message-label">Текст ошибки</div>
+        <div class="error-message-text" id="error-text">
+          <!-- сюда C++ подставит текст ошибки -->
+          Не удалось загрузить yt-dlp из папки bin/
+        </div>
+      </div>
+
+      <div class="error-actions">
+        <button class="btn is-ghost" id="copy-btn">Скопировать ошибку</button>
+        <button class="btn is-primary" id="close-btn">Закрыть</button>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const errorText = document.getElementById('error-text').textContent.trim()
+
+    // копирование
+    document.getElementById('copy-btn').addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(errorText)
+        document.getElementById('copy-btn').textContent = 'Скопировано'
+        setTimeout(() => {
+          document.getElementById('copy-btn').textContent = 'Скопировать ошибку'
+        }, 2000)
+      } catch (e) {
+        // фолбэк — выделить текст
+        const range = document.createRange()
+        range.selectNodeContents(document.getElementById('error-text'))
+        window.getSelection().removeAllRanges()
+        window.getSelection().addRange(range)
+      }
+    })
+
+    // закрытие
+    document.getElementById('close-btn').addEventListener('click', () => {
+      if (window.chrome?.webview) {
+        window.chrome.webview.postMessage({ type: 'close-app' })
+      } else {
+        window.close()
+      }
+    })
+  </script>
+
+</body>
+</html>

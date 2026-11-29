@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Settings (Макет интеграций)</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg:            #121212;
+  --bg-elev:       #1a1a1a;
+  --bg-input:      #161616;
+  --bg-hover:      #1f1f1f;
+  --border:        #262626;
+  --border-soft:   #1e1e1e;
+  --text:          #e6e6e6;
+  --text-muted:    #8a8a8a;
+  --text-dim:      #5c5c5c;
+  --accent:        #5b8def;
+  --accent-soft:   rgba(91, 141, 239, 0.14);
+  --red:           #e5484d;
+  --green:         #2ecc71;
+  --orange:        #f39c12;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  padding: 40px;
+}
+
+.settings-wrap {
+  max-width: 720px;
+  margin: 0 auto;
+}
+
+.section-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-dim);
+  margin-bottom: 14px;
+  margin-top: 40px;
+}
+
+/* Карточка интеграции */
+.integration-card {
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px;
+  margin-bottom: 12px;
+}
+
+.integration-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.integration-name-row {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.integration-name {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.integration-version {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: 'IBM Plex Mono', monospace;
+}
+
+.integration-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+.status-dot.installed {
+  background: var(--green);
+}
+
+.status-dot.downloading {
+  background: var(--orange);
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+.integration-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+
+.integration-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.btn:hover { background: var(--bg-hover); border-color: #333; }
+
+.btn.is-danger {
+  color: var(--red);
+  border-color: rgba(229, 72, 77, 0.3);
+}
+
+.btn.is-danger:hover {
+  background: rgba(229, 72, 77, 0.08);
+  border-color: rgba(229, 72, 77, 0.5);
+}
+
+.btn.is-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.btn.is-primary:hover {
+  background: #6a9bf5;
+  border-color: #6a9bf5;
+}
+
+/* Прогресс бар */
+.progress-container {
+  flex: 1;
+}
+
+.progress-bar {
+  height: 4px;
+  background: var(--border);
+  border-radius: 2px;
+  overflow: hidden;
+  margin-bottom: 4px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--accent), #7ba3f7);
+  border-radius: 2px;
+  transition: width 0.3s ease;
+}
+
+.progress-text {
+  font-size: 11px;
+  color: var(--text-dim);
+  font-family: 'IBM Plex Mono', monospace;
+}
+</style>
+</head>
+<body>
+
+<div class="settings-wrap">
+
+  <div class="section-title">Интеграции — Состояние 1: Установлено</div>
+  
+  <div class="integration-card">
+    <div class="integration-header">
+      <div class="integration-name-row">
+        <div class="integration-name">ffmpeg</div>
+        <div class="integration-version">v7.1</div>
+      </div>
+      <div class="integration-status">
+        <div class="status-dot installed"></div>
+        <span>Установлено</span>
+      </div>
+    </div>
+    <div class="integration-desc">
+      Нужен для обработки видео и аудио: конвертация форматов, обрезка, извлечение аудиодорожки, изменение разрешения и другие операции с медиафайлами.
+    </div>
+    <div class="integration-actions">
+      <button class="btn is-danger">Удалить</button>
+    </div>
+  </div>
+
+  <div class="section-title">Интеграции — Состояние 2: Скачивается</div>
+  
+  <div class="integration-card">
+    <div class="integration-header">
+      <div class="integration-name-row">
+        <div class="integration-name">yt-dlp</div>
+        <div class="integration-version">v2025.10.07</div>
+      </div>
+      <div class="integration-status">
+        <div class="status-dot downloading"></div>
+        <span>Скачивается...</span>
+      </div>
+    </div>
+    <div class="integration-desc">
+      Нужен для скачивания видео с YouTube и других видеоплатформ. Поддерживает множество сайтов и позволяет выбирать качество, формат и другие параметры загрузки.
+    </div>
+    <div class="integration-actions">
+      <div class="progress-container">
+        <div class="progress-bar">
+          <div class="progress-fill" style="width: 67%"></div>
+        </div>
+        <div class="progress-text">67% · 2.4 MB/s</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">Интеграции — Состояние 3: Не установлено</div>
+  
+  <div class="integration-card">
+    <div class="integration-header">
+      <div class="integration-name-row">
+        <div class="integration-name">whisper.cpp</div>
+      </div>
+      <div class="integration-status">
+        <div class="status-dot"></div>
+        <span>Не установлено</span>
+      </div>
+    </div>
+    <div class="integration-desc">
+      Модель распознавания речи для автоматической генерации субтитров. Позволяет транскрибировать аудиодорожки видео в текст.
+    </div>
+    <div class="integration-actions">
+      <button class="btn is-primary">Скачать</button>
+    </div>
+  </div>
+
+  <div class="section-title">Интеграции — Состояние 4: Ошибка</div>
+  
+  <div class="integration-card">
+    <div class="integration-header">
+      <div class="integration-name-row">
+        <div class="integration-name">some-tool</div>
+        <div class="integration-version">v1.0</div>
+      </div>
+      <div class="integration-status">
+        <div class="status-dot" style="background: var(--red)"></div>
+        <span style="color: var(--red)">Ошибка установки</span>
+      </div>
+    </div>
+    <div class="integration-desc">
+      Описание тестовой интеграции. Произошла ошибка при загрузке файла.
+    </div>
+    <div class="integration-actions">
+      <button class="btn is-primary">Повторить</button>
+    </div>
+  </div>
+
+</div>
+
+</body>
+</html>

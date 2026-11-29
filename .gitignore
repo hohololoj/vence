@@ -1,0 +1,5 @@
+src/bin/include/WebView2LoaderStatic.lib
+src/bin/include/WebView2.h
+features.txt
+src/bin/dist
+src/bin/vc140.pdb

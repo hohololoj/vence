@@ -1,0 +1,2 @@
+#define VENCE_VERSION "0.0.1"
+#define VENCE_VERSION_W L"0.0.1"

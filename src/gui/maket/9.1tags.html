@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Tags</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap');
+
+:root {
+  --bg:            #121212;
+  --bg-elev:       #1a1a1a;
+  --bg-input:      #161616;
+  --bg-hover:      #1f1f1f;
+  --border:        #262626;
+  --border-soft:   #1e1e1e;
+  --text:          #e6e6e6;
+  --text-muted:    #8a8a8a;
+  --text-dim:      #5c5c5c;
+  --accent:        #5b8def;
+  --accent-soft:   rgba(91, 141, 239, 0.14);
+  --red:           #e5484d;
+  --sidebar-w-min: 56px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.app {
+  display: flex;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ——— сайдбар ——— */
+.aside {
+  width: var(--sidebar-w-min);
+  height: 100%;
+  background: var(--bg-elev);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+}
+
+.aside-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 56px;
+  border-bottom: 1px solid var(--border);
+}
+
+.collapse-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.menu {
+  flex: 1;
+  padding: 12px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.menu-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0;
+  border-radius: 6px;
+  color: var(--text-muted);
+}
+
+.menu-item:hover { background: var(--bg-hover); color: var(--text); }
+
+.menu-item.is-active {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.menu-item.is-active::before {
+  content: '';
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.menu-item svg { width: 20px; height: 20px; }
+
+/* ——— контент ——— */
+.content {
+  flex: 1;
+  height: 100%;
+  overflow-y: auto;
+  padding: 24px 32px 32px;
+}
+
+/* заголовок + кнопка */
+.page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.page-title {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: -0.2px;
+}
+
+.page-title .count {
+  color: var(--text-dim);
+  font-weight: 500;
+  margin-left: 4px;
+}
+
+.add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px 0 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.add-btn:hover { background: var(--bg-hover); border-color: #333; }
+.add-btn svg { width: 15px; height: 15px; }
+
+/* поиск + сортировка */
+.controls {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.search-input {
+  flex: 1;
+  height: 40px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  padding: 0 16px;
+  outline: none;
+}
+
+.search-input::placeholder { color: var(--text-dim); }
+.search-input:focus { border-color: #3a3a3a; }
+
+.sort-buttons {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 14px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.sort-btn:hover { color: var(--text); border-color: #333; }
+
+.sort-btn.is-active {
+  background: var(--accent-soft);
+  border-color: rgba(91, 141, 239, 0.35);
+  color: var(--accent);
+}
+
+.sort-btn svg { width: 14px; height: 14px; }
+
+/* ——— секции (группы) ——— */
+.section-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-dim);
+  margin: 24px 0 12px;
+}
+
+.section-label:first-of-type { margin-top: 0; }
+
+.group {
+  margin-bottom: 20px;
+}
+
+.group-head {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.group-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ——— чипс тега ——— */
+.tag {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 12px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.tag:hover {
+  background: var(--bg-hover);
+  border-color: #333;
+}
+
+.tag .name { white-space: nowrap; }
+
+.tag .count {
+  color: var(--text-dim);
+  font-weight: 400;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* иконка действий на ховере */
+.tag .tag-actions {
+  display: none;
+  margin-left: 4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+.tag:hover .tag-actions { display: inline-flex; }
+.tag .tag-actions:hover { background: rgba(255, 255, 255, 0.08); color: var(--text); }
+.tag .tag-actions svg { width: 14px; height: 14px; }
+
+/* пустое состояние */
+.empty {
+  padding: 40px 20px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- сайдбар -->
+  <aside class="aside">
+    <div class="aside-header">
+      <div class="collapse-btn" title="Развернуть">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16">
+          <polyline points="9 18 15 12 9 6"></polyline>
+        </svg>
+      </div>
+    </div>
+
+    <nav class="menu">
+      <div class="menu-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="14" rx="2"></rect>
+          <path d="M10 9l5 3-5 3V9z" fill="currentColor" stroke="none"></path>
+          <line x1="8" y1="21" x2="16" y2="21"></line>
+        </svg>
+      </div>
+
+      <div class="menu-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3v12"></path>
+          <polyline points="7 10 12 15 17 10"></polyline>
+          <line x1="4" y1="20" x2="20" y2="20"></line>
+        </svg>
+      </div>
+
+      <div class="menu-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="5.5" cy="6.5" r="2" fill="currentColor" stroke="none"></circle>
+          <circle cx="5.5" cy="12" r="2" fill="currentColor" stroke="none"></circle>
+          <circle cx="5.5" cy="17.5" r="2" fill="currentColor" stroke="none"></circle>
+          <line x1="11" y1="6.5" x2="20.5" y2="6.5"></line>
+          <line x1="11" y1="12" x2="20.5" y2="12"></line>
+          <line x1="11" y1="17.5" x2="20.5" y2="17.5"></line>
+        </svg>
+      </div>
+
+      <div class="menu-item is-active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+          <circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none"></circle>
+        </svg>
+      </div>
+
+      <div class="menu-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- контент -->
+  <main class="content">
+
+    <div class="page-head">
+      <div class="page-title">Теги<span class="count">(123)</span></div>
+      <div class="add-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19"/>
+          <line x1="5" y1="12" x2="19" y2="12"/>
+        </svg>
+        <span>Новый тег</span>
+      </div>
+    </div>
+
+    <!-- поиск + сортировка -->
+    <div class="controls">
+      <input class="search-input" type="text" placeholder="Поиск по названию тега...">
+      <div class="sort-buttons">
+        <div class="sort-btn is-active">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 7h16"/>
+            <path d="M4 12h10"/>
+            <path d="M4 17h6"/>
+          </svg>
+          <span>По алфавиту</span>
+        </div>
+        <div class="sort-btn">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="18" rx="2"/>
+            <line x1="16" y1="2" x2="16" y2="6"/>
+            <line x1="8" y1="2" x2="8" y2="6"/>
+            <line x1="3" y1="10" x2="21" y2="10"/>
+          </svg>
+          <span>По дате</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ——— ВАРИАНТ 1: сортировка по алфавиту ——— -->
+    <div class="section-label">Сортировка по алфавиту — группировка по первой букве</div>
+
+    <div class="group">
+      <div class="group-head">А</div>
+      <div class="group-body">
+        <div class="tag"><span class="name">аниме</span><span class="count">(14)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">архитектура</span><span class="count">(8)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">аудио</span><span class="count">(3)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-head">Б</div>
+      <div class="group-body">
+        <div class="tag"><span class="name">базы данных</span><span class="count">(21)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">безопасность</span><span class="count">(7)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-head">В</div>
+      <div class="group-body">
+        <div class="tag"><span class="name">веб</span><span class="count">(42)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">видеомонтаж</span><span class="count">(5)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">вокал</span><span class="count">(1)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+      </div>
+    </div>
+
+    <!-- ——— ВАРИАНТ 2: сортировка по дате ——— -->
+    <div class="section-label" style="margin-top: 40px;">Сортировка по дате — группировка по дню создания</div>
+
+    <div class="group">
+      <div class="group-head">21 февраля 2025</div>
+      <div class="group-body">
+        <div class="tag"><span class="name">разработка</span><span class="count">(18)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">cpp</span><span class="count">(11)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">webview2</span><span class="count">(4)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-head">20 февраля 2025</div>
+      <div class="group-body">
+        <div class="tag"><span class="name">музыка</span><span class="count">(26)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+        <div class="tag"><span class="name">обзор</span><span class="count">(9)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+      </div>
+    </div>
+
+    <div class="group">
+      <div class="group-head">19 февраля 2025</div>
+      <div class="group-body">
+        <div class="tag"><span class="name">доклад</span><span class="count">(3)</span><div class="tag-actions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/></svg></div></div>
+      </div>
+    </div>
+
+  </main>
+
+</div>
+
+</body>
+</html>

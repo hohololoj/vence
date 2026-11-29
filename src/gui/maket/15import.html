@@ -1,0 +1,662 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Импорт библиотеки</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+:root {
+  --bg:            #121212;
+  --bg-elev:       #1a1a1a;
+  --bg-input:      #161616;
+  --bg-hover:      #1f1f1f;
+  --bg-drop:       #141414;
+  --border:        #262626;
+  --border-soft:   #1e1e1e;
+  --text:          #e6e6e6;
+  --text-muted:    #8a8a8a;
+  --text-dim:      #5c5c5c;
+  --accent:        #5b8def;
+  --accent-soft:   rgba(91, 141, 239, 0.14);
+  --green:         #30a46c;
+  --green-soft:    rgba(48, 164, 108, 0.12);
+  --red:           #e5484d;
+  --red-soft:      rgba(229, 72, 77, 0.1);
+  --sidebar-w-min: 56px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  min-height: 100%;
+}
+
+.page {
+  padding: 40px;
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.page-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 32px;
+  letter-spacing: -0.2px;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+}
+
+.slot {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.slot-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--text-dim);
+}
+
+.viewport {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 32px;
+  min-height: 400px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ——— общий контейнер формы ——— */
+.import {
+  width: 100%;
+  max-width: 520px;
+}
+
+.import-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 6px;
+  letter-spacing: -0.1px;
+}
+
+.import-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-bottom: 20px;
+  line-height: 1.5;
+}
+
+/* ——— состояние 1: drag&drop ——— */
+.dropzone {
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+  background: var(--bg-drop);
+  padding: 40px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.dropzone:hover { border-color: #333; }
+
+.dropzone-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+}
+
+.dropzone-icon svg { width: 24px; height: 24px; }
+
+.dropzone-text {
+  font-size: 14px;
+  color: var(--text);
+}
+
+.dropzone-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+  margin-top: 4px;
+}
+
+.dropzone-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 16px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+  margin-top: 4px;
+}
+
+.dropzone-btn:hover { background: #4a7ee0; }
+.dropzone-btn svg { width: 15px; height: 15px; }
+
+/* ——— состояние 2: превью архива ——— */
+.archive-card {
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 16px;
+  margin-bottom: 20px;
+}
+
+.archive-file {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-soft);
+  margin-bottom: 14px;
+}
+
+.archive-file-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  background: var(--accent-soft);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.archive-file-icon svg { width: 20px; height: 20px; }
+
+.archive-file-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.archive-file-name {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+}
+
+.archive-file-size {
+  font-size: 12px;
+  color: var(--text-muted);
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* секция внутри превью */
+.archive-section {
+  margin-bottom: 14px;
+}
+
+.archive-section:last-child { margin-bottom: 0; }
+
+.archive-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.archive-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.archive-section-count {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.archive-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.archive-item {
+  font-size: 13px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 4px 0;
+}
+
+.archive-more {
+  font-size: 12px;
+  color: var(--accent);
+  margin-top: 4px;
+  cursor: default;
+}
+
+.archive-more:hover { color: #7ba5f3; }
+
+/* теги как чипсы в превью */
+.archive-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.archive-tag {
+  padding: 3px 8px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* ——— кнопки внизу ——— */
+.import-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.btn.is-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.btn.is-ghost:hover { color: var(--text); border-color: #333; }
+
+.btn.is-primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn.is-primary:hover { background: #4a7ee0; }
+
+.btn svg { width: 16px; height: 16px; }
+
+/* ——— состояние 3: прогресс ——— */
+.progress-block {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.progress-file {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.progress-file .name {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.progress-bar-wrap {
+  width: 100%;
+  height: 6px;
+  background: #232323;
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.progress-bar {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 3px;
+}
+
+.progress-counter {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.progress-stage {
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-muted);
+  min-height: 20px;
+}
+
+/* ——— состояние 4: готово ——— */
+.result-icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 20px;
+}
+
+.result-icon.is-success {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.result-icon.is-error {
+  background: var(--red-soft);
+  color: var(--red);
+}
+
+.result-icon svg { width: 28px; height: 28px; }
+
+.result-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+  margin-bottom: 8px;
+}
+
+.result-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.5;
+  margin-bottom: 20px;
+}
+
+.result-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+}
+
+.result-stat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.result-stat .label { color: var(--text-muted); }
+.result-stat .value {
+  color: var(--text);
+  font-family: 'IBM Plex Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.result-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <div class="page-title">Импорт библиотеки</div>
+
+  <div class="grid">
+
+    <!-- 1. Drag&drop -->
+    <div class="slot">
+      <div class="slot-label">1. Пусто — drag&drop</div>
+      <div class="viewport">
+        <div class="import">
+          <div class="import-title">Импорт библиотеки</div>
+          <div class="import-desc">Восстановите библиотеку из архива, экспортированного ранее</div>
+
+          <div class="dropzone">
+            <div class="dropzone-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                <polyline points="17 8 12 3 7 8"/>
+                <line x1="12" y1="3" x2="12" y2="15"/>
+              </svg>
+            </div>
+            <div>
+              <div class="dropzone-text">Перетащите архив сюда</div>
+              <div class="dropzone-hint">или выберите файл вручную</div>
+            </div>
+            <div class="dropzone-btn">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
+              </svg>
+              <span>Выбрать файл</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Превью содержимого -->
+    <div class="slot">
+      <div class="slot-label">2. Превью содержимого архива</div>
+      <div class="viewport">
+        <div class="import">
+          <div class="import-title">Содержимое архива</div>
+          <div class="import-desc">Проверьте, что будет добавлено в библиотеку</div>
+
+          <div class="archive-card">
+
+            <!-- файл -->
+            <div class="archive-file">
+              <div class="archive-file-icon">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 8v13H3V8"/>
+                  <path d="M1 3h22v5H1z"/>
+                  <line x1="10" y1="12" x2="14" y2="12"/>
+                </svg>
+              </div>
+              <div class="archive-file-info">
+                <div class="archive-file-name">vence-backup-2026-10-07.zip</div>
+                <div class="archive-file-size">340 МБ</div>
+              </div>
+            </div>
+
+            <!-- видео -->
+            <div class="archive-section">
+              <div class="archive-section-head">
+                <div class="archive-section-title">Видео</div>
+                <div class="archive-section-count">12</div>
+              </div>
+              <div class="archive-list">
+                <div class="archive-item">Big Buck Bunny — Blender Foundation</div>
+                <div class="archive-item">Sintel — Blender Foundation</div>
+                <div class="archive-item">Tears of Steel — Blender Foundation</div>
+                <div class="archive-more">...ещё 9</div>
+              </div>
+            </div>
+
+            <!-- теги -->
+            <div class="archive-section">
+              <div class="archive-section-head">
+                <div class="archive-section-title">Теги</div>
+                <div class="archive-section-count">8</div>
+              </div>
+              <div class="archive-tags">
+                <span class="archive-tag">мультфильм</span>
+                <span class="archive-tag">blender</span>
+                <span class="archive-tag">анимация</span>
+                <span class="archive-tag">3d</span>
+                <span class="archive-tag">открытый контент</span>
+              </div>
+              <div class="archive-more">...ещё 3</div>
+            </div>
+
+			<div class="archive-section">
+				<div class="archive-section-head">
+					<div class="archive-section-title">Заметки</div>
+					<div class="archive-section-count">5</div>
+				</div>
+				<div class="archive-list">
+					<div class="archive-item">Скачал для проекта по 3D-анимации, посмотреть шерсть кролика</div>
+					<div class="archive-item">На 5:20 красивый свет — референс для освещения</div>
+					<div class="archive-item">Проверить звук на 10:00, кажется тихим</div>
+					<div class="archive-more">...ещё 2</div>
+				</div>
+			</div>
+
+          </div>
+
+          <div class="import-actions">
+            <div class="btn is-ghost"><span>Отмена</span></div>
+            <div class="btn is-primary">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="20 6 9 17 4 12"/>
+              </svg>
+              <span>Импортировать</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Прогресс -->
+    <div class="slot">
+      <div class="slot-label">3. Идёт импорт</div>
+      <div class="viewport">
+        <div class="import">
+          <div class="progress-block">
+
+            <div class="progress-file">
+              Импорт <span class="name">vence-backup-2026-10-07.zip</span>
+            </div>
+
+            <div class="progress-bar-wrap">
+              <div class="progress-bar" style="width: 34%"></div>
+            </div>
+
+            <div class="progress-counter">4 / 12 видео</div>
+
+            <div class="progress-stage">Добавление видео в библиотеку...</div>
+
+          </div>
+
+          <div class="import-actions">
+            <div class="btn is-ghost"><span>Отменить</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Готово -->
+    <div class="slot">
+      <div class="slot-label">4. Готово</div>
+      <div class="viewport">
+        <div class="import">
+          <div class="result-icon is-success">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"/>
+            </svg>
+          </div>
+
+          <div class="result-title">Импорт завершён</div>
+          <div class="result-desc">Данные добавлены в библиотеку</div>
+
+          <div class="result-stats">
+            <div class="result-stat">
+              <span class="label">Видео</span>
+              <span class="value">12</span>
+            </div>
+            <div class="result-stat">
+              <span class="label">Теги</span>
+              <span class="value">8</span>
+            </div>
+            <div class="result-stat">
+              <span class="label">Заметки</span>
+              <span class="value">5</span>
+            </div>
+          </div>
+
+          <div class="result-actions">
+            <div class="btn is-primary"><span>Открыть менеджер</span></div>
+            <div class="btn is-ghost"><span>Импортировать ещё</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Ошибка -->
+    <div class="slot">
+      <div class="slot-label">5. Ошибка</div>
+      <div class="viewport">
+        <div class="import">
+          <div class="result-icon is-error">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="8" x2="12" y2="12"/>
+              <line x1="12" y1="16" x2="12.01" y2="16"/>
+            </svg>
+          </div>
+
+          <div class="result-title">Не удалось импортировать</div>
+          <div class="result-desc">Файл повреждён или имеет неверный формат</div>
+
+          <div class="result-actions">
+            <div class="btn is-primary"><span>Попробовать снова</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+</body>
+</html>

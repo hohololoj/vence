@@ -1,0 +1,1 @@
+if exist dist rmdir /s dist

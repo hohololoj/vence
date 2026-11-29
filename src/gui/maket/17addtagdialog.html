@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Vence — Диалог «Новый тег»</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,100..700;1,100..700&display=swap');
+
+:root {
+  --bg:            #121212;
+  --bg-elev:       #1a1a1a;
+  --bg-input:      #161616;
+  --border:        #262626;
+  --text:          #e6e6e6;
+  --text-muted:    #8a8a8a;
+  --text-dim:      #5c5c5c;
+  --accent:        #5b8def;
+  --accent-soft:   rgba(91, 141, 239, 0.14);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  background: #0e0e0e;
+  color: var(--text);
+  font-family: 'IBM Plex Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.dialog {
+  width: 100%;
+  max-width: 380px;
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 22px 22px 18px;
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.5),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.dialog-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  margin-bottom: 16px;
+}
+
+.dialog-icon svg { width: 22px; height: 22px; }
+
+.dialog-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 8px;
+  letter-spacing: -0.1px;
+}
+
+.dialog-desc {
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.input {
+  width: 100%;
+  height: 40px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 14px;
+  padding: 0 14px;
+  outline: none;
+  margin-bottom: 20px;
+}
+
+.input::placeholder { color: var(--text-dim); }
+.input:focus { border-color: #3a3a3a; }
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: default;
+}
+
+.btn.is-ghost {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text-muted);
+}
+
+.btn.is-ghost:hover { color: var(--text); border-color: #333; }
+
+.btn.is-primary {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn.is-primary:hover { background: #4a7ee0; }
+</style>
+</head>
+<body>
+
+<div class="dialog">
+  <div class="dialog-icon">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"></path>
+      <circle cx="7" cy="7" r="1.2" fill="currentColor" stroke="none"></circle>
+      <line x1="12" y1="8" x2="12" y2="14"></line>
+      <line x1="9" y1="11" x2="15" y2="11"></line>
+    </svg>
+  </div>
+
+  <div class="dialog-title">Новый тег</div>
+  <div class="dialog-desc">Введите название — тег появится в списке и будет доступен для видео</div>
+
+  <input class="input" type="text" placeholder="Название тега...">
+
+  <div class="dialog-actions">
+    <div class="btn is-ghost"><span>Отмена</span></div>
+    <div class="btn is-primary"><span>Добавить</span></div>
+  </div>
+</div>
+
+</body>
+</html>
