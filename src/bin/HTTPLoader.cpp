@@ -292,6 +292,8 @@ ReturnCodes HTTPLoader::loadInFile(WCHAR *fullFileName, INT64 total, LoadInFileP
 	DWORD bWrote = 0;
 	DWORD totalStepWrote = 0;
 	INT64 downloaded = 0;
+	bool cancelled = false;
+
 	do {
 
 		if (!WinHttpReadData(this->hRequest, buf, 64 * 1024, &bRecvd)) {
@@ -319,15 +321,25 @@ ReturnCodes HTTPLoader::loadInFile(WCHAR *fullFileName, INT64 total, LoadInFileP
 
 		downloaded += bRecvd;
 		totalStepWrote = 0;
-		cb(downloaded, total);
+		bool stop = cb(downloaded, total);
+		if(stop){
+			cancelled = true;
+			CloseHandle(hFile);
+			hFile = INVALID_HANDLE_VALUE;
+			DeleteFileW(fullFileName);
+			break;
+		}
 
 	} while (bRecvd > 0);
 
 	free(buf);
-	CloseHandle(hFile);
+	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
 
 	if (total >= 0 && downloaded != total) {
 		DeleteFileW(fullFileName);
+		if(cancelled){
+			return VENCE_OK;
+		}
 		return VENCE_HTTP_CONNECTION_FAILED;
 	}
 

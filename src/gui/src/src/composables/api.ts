@@ -117,6 +117,7 @@ declare global {
 		setTrackUpload: (trackUpload: boolean) => void;
 		downloadFfmpeg: () => Promise<boolean>;
 		deleteFfmpeg: () => Promise<void>;
+		cancelFfmpeg: () => Promise<void>;
 		downloadYtdlp: () => Promise<boolean>;
 		downloadWhisper: () => Promise<boolean>;
 	}
@@ -827,6 +828,10 @@ export class API{
 	}
 	async deleteFfmpeg(){
 		await this.ferret.deleteFfmpeg();
+	}
+	async cancelFfmpeg(){
+		console.log(1);
+		await this.ferret.cancelFfmpeg();
 	}
 
 	setErrorHandler(cb: ErrorHandlerCallback){

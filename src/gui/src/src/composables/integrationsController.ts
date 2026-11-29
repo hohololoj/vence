@@ -54,19 +54,20 @@ export class IntegrationsController{
 				break;
 			}
 			case 'cancelffmpeg':{
-				
+				await this.api.cancelFfmpeg();
+				this.state[Integrations.INTEGRATION_FFMPEG].state = IntegrationStates.NOT_INSTALLED;
 				break;
 			}
 		}
 	}
 
 	onIntegrationLoaded = (integration: Integrations, status: boolean) => {
-		console.log('onIntegrationLoaded, state: ', this.state);
 		this.state[integration].state = status ? IntegrationStates.INSTALLED : IntegrationStates.ERROR;
 		this.state.currentPercents = 0;
 		this.state.currentLoaded = 0;
 		this.state.currentTotal = 0;
 		this.state.currentSpeed = '0MB/s';
+		this.syncState();
 	}
 	onUpdateIntegrationProgress = (integration: Integrations, progress_percents: number, cCurrent: number, cTotal: number, speed: string) => {
 		this.state.currentPercents = progress_percents;

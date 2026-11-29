@@ -27,6 +27,7 @@ static DWORD g_uiThreadId = 0;
 static HWND g_hMainWnd = NULL;
 
 std::atomic<bool> ffmpeg_downloading = false;
+std::atomic<bool> ffmpeg_cancelled = false;
 
 VenceAPI::VenceAPI(){
 	Gapi = this;
@@ -150,8 +151,12 @@ void onIntegrationDownloadProgress(INT64 downloaded, INT64 total, int integratio
 	Gapi->postMessageJSON(json.c_str());
 }
 
-void onFfmpegDownloadProgress(INT64 downloaded, INT64 total) {
+bool onFfmpegDownloadProgress(INT64 downloaded, INT64 total) {
 	onIntegrationDownloadProgress(downloaded, total, INTEGRATION_FFMPEG);
+	if (ffmpeg_cancelled.load(std::memory_order_relaxed)) {
+        return true; 
+    }
+	return false;
 }
 
 HRESULT handleDrag(WORD flags, DISPPARAMS* params, VARIANT* result){
@@ -323,6 +328,7 @@ HRESULT downloadFfmpeg(WORD flags, DISPPARAMS *params, VARIANT *result){
 	std::thread(
 		[](){
 			ffmpeg_downloading = true;
+			ffmpeg_cancelled = false;
 			downloadFfmpegWorker();
 			ffmpeg_downloading = false;
 		}
@@ -428,6 +434,9 @@ void downloadFfmpegWorker() {
 		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 1, \"status\": false}");
 		return;
 	}
+	if(ffmpeg_cancelled.load(std::memory_order_relaxed)){
+		return;
+	}
 
 	status = loader.extractArchiveToParentFolder(folderPath, L"ffmpeg.zip");
 	if (status != VENCE_OK) {
@@ -519,6 +528,10 @@ HRESULT deleteFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result){
 	}
 	return S_OK;
 }
+HRESULT cancelFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result){
+	ffmpeg_cancelled.store(true);
+	return S_OK;
+}
 HRESULT downloadYtDlp(WORD flags, DISPPARAMS* params, VARIANT* result){
 	return S_OK;
 }
@@ -533,6 +546,7 @@ bool VenceAPI::bind(FerretHost *ferretHost, Ferret *ferret) {
 	ferretHost->Bind(L"setTrackUpload", setTrackUpload);
 	ferretHost->Bind(L"downloadFfmpeg", downloadFfmpeg);
 	ferretHost->Bind(L"deleteFfmpeg", deleteFfmpeg);
+	ferretHost->Bind(L"cancelFfmpeg", cancelFfmpeg);
 	ferretHost->Bind(L"downloadYtDlp", downloadYtDlp);
 	ferretHost->Bind(L"downloadWhisper", downloadWhisper);
 	return true;

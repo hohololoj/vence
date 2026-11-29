@@ -6,7 +6,7 @@
 
 class API;
 
-typedef void (*LoadInFileProgressCallback)(INT64 downloaded, INT64 total);
+typedef bool (*LoadInFileProgressCallback)(INT64 downloaded, INT64 total);
 
 class HTTPLoader {
 		
