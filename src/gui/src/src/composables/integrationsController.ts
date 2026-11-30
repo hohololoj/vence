@@ -43,19 +43,34 @@ export class IntegrationsController{
 	async handleIntegrationAction(id: string, action: string){
 		const hash = action+id;
 		switch(hash){
-			case 'downloadffmpeg':{
+			case 'downloadffmpeg': {
 				this.state[Integrations.INTEGRATION_FFMPEG].state = IntegrationStates.DOWNLOADING;
 				this.api.downloadFfmpeg();
 				break;
 			}
-			case 'deleteffmpeg':{
+			case 'deleteffmpeg': {
 				await this.api.deleteFfmpeg();
 				await this.syncState();
 				break;
 			}
-			case 'cancelffmpeg':{
+			case 'cancelffmpeg': {
 				await this.api.cancelFfmpeg();
 				this.state[Integrations.INTEGRATION_FFMPEG].state = IntegrationStates.NOT_INSTALLED;
+				break;
+			}
+			case 'downloadytdlp': {
+				this.state[Integrations.INTEGRATION_YTDLP].state = IntegrationStates.DOWNLOADING;
+				this.api.downloadYtdlp();
+				break;
+			}
+			case 'deleteytdlp': {
+				await this.api.deleteYtdlp();
+				await this.syncState();
+				break;
+			}
+			case 'cancelytdlp': {
+				await this.api.cancelYtdlp();
+				this.state[Integrations.INTEGRATION_YTDLP].state = IntegrationStates.NOT_INSTALLED;
 				break;
 			}
 		}
@@ -78,6 +93,7 @@ export class IntegrationsController{
 
 	private async syncState(){
 		const response = await this.api.getIntegrationsInfo();
+		console.log(response);
 		if(!response.status){
 			return {status: false, message: 'Не удалось получить информацию об интеграциях'};
 		}

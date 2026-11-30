@@ -28,6 +28,8 @@ static HWND g_hMainWnd = NULL;
 
 std::atomic<bool> ffmpeg_downloading = false;
 std::atomic<bool> ffmpeg_cancelled = false;
+std::atomic<bool> ytdlp_downloading = false;
+std::atomic<bool> ytdlp_cancelled = false;
 
 VenceAPI::VenceAPI(){
 	Gapi = this;
@@ -156,6 +158,13 @@ bool onFfmpegDownloadProgress(INT64 downloaded, INT64 total) {
 	if (ffmpeg_cancelled.load(std::memory_order_relaxed)) {
         return true; 
     }
+	return false;
+}
+bool onYtdlpDownloadProgress(INT64 downloaded, INT64 total){
+	onIntegrationDownloadProgress(downloaded, total, INTEGRATION_YTDLP);
+	if(ytdlp_cancelled.load(std::memory_order_relaxed)){
+		return true;
+	}
 	return false;
 }
 
@@ -501,6 +510,7 @@ void downloadFfmpegWorker() {
 
 	status = loader.writeVersionFile(folderPath, version);
 	if (status != VENCE_OK) {
+		loader.deleteFolderWithData(folderPath.c_str());
 		Gapi->sendVenceCode(status);
 		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 1, \"status\": false}");
 		return;
@@ -532,7 +542,158 @@ HRESULT cancelFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result){
 	ffmpeg_cancelled.store(true);
 	return S_OK;
 }
-HRESULT downloadYtDlp(WORD flags, DISPPARAMS* params, VARIANT* result){
+HRESULT downloadYtdlp(WORD flags, DISPPARAMS* params, VARIANT* result){
+
+	if(ytdlp_downloading.exchange(true)){
+		return S_OK;
+	}
+	std::thread(
+		[](){
+			ytdlp_downloading = true;
+			ytdlp_cancelled = false;
+			downloadYtdlpWorker();
+			ytdlp_downloading = false;
+		}
+	).detach();
+
+	return S_OK;
+}
+void downloadYtdlpWorker(){
+	std::wstring appName = L"Vence/";
+	appName += VENCE_VERSION_W;
+
+	HTTPLoader loader;
+	ReturnCodes status = loader.createSession(appName.c_str());
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.createConnection(L"github.com");
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.specifyURL(L"/yt-dlp/yt-dlp/releases.atom", L"GET");
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.sendRequest();
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	char version[11];
+
+	status = loader.loadVersionResponse(version);
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	loader.resetSession();
+
+	status = loader.createConnection(L"github.com");
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.specifyURL(L"/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe", L"GET");
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.sendRequest();
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.loadResponse();
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	INT64 totalSize = loader.getContentSize();
+
+	std::wstring folderPath = cwd;
+	folderPath += L"integrations\\";
+	if(!dirExists(folderPath.c_str())){
+		if(!CreateDirectoryW(folderPath.c_str(), NULL)){
+			Gapi->sendVenceCode(VENCE_COULDNT_CREATE_FOLDER);
+			Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+			return;
+		}
+	}
+	folderPath += L"ytdlp\\";
+	if(!dirExists(folderPath.c_str())){
+		if(!CreateDirectoryW(folderPath.c_str(), NULL)){
+			Gapi->sendVenceCode(VENCE_COULDNT_CREATE_FOLDER);
+			Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+			return;
+		}
+	}
+
+	status = loader.loadInFile((WCHAR*)(folderPath + L"ytdlp.exe").c_str(), totalSize, onYtdlpDownloadProgress);
+	if(status != VENCE_OK){
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	if(ytdlp_cancelled.exchange(true)){
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	status = loader.writeVersionFile(folderPath, version);
+	if(status != VENCE_OK){
+		loader.deleteFolderWithData(folderPath);
+		Gapi->sendVenceCode(status);
+		Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": false}");
+		return;
+	}
+
+	Gapi->postMessageJSON(L"{\"event\": \"onIntegrationLoaded\", \"integration\": 2, \"status\": true}");
+	return;
+}
+HRESULT deleteYtdlp(WORD flags, DISPPARAMS* params, VARIANT* result){
+	std::wstring path = cwd;
+	path += L"integrations\\ytdlp";
+	path.push_back(L'\0');
+
+	SHFILEOPSTRUCTW fop = {};
+	fop.wFunc = FO_DELETE;
+	fop.pFrom = path.c_str();
+	fop.fFlags = FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+	int resCode = SHFileOperationW(&fop);
+
+	if(resCode != 0){
+		std::wstring out = L"Shell file operation error, errCode: " + std::to_wstring(resCode);
+		OutputDebugStringW(out.c_str());
+		Gapi->sendVenceCode(VENCE_COULDNT_DELETE_FOLDER);
+		return S_OK;
+	}
+	return S_OK;
+}
+HRESULT cancelYtdlp(WORD flags, DISPPARAMS* params, VARIANT* result){
+	ytdlp_cancelled.store(true);
 	return S_OK;
 }
 HRESULT downloadWhisper(WORD flags, DISPPARAMS* params, VARIANT* result){
@@ -547,8 +708,9 @@ bool VenceAPI::bind(FerretHost *ferretHost, Ferret *ferret) {
 	ferretHost->Bind(L"downloadFfmpeg", downloadFfmpeg);
 	ferretHost->Bind(L"deleteFfmpeg", deleteFfmpeg);
 	ferretHost->Bind(L"cancelFfmpeg", cancelFfmpeg);
-	ferretHost->Bind(L"downloadYtDlp", downloadYtDlp);
-	ferretHost->Bind(L"downloadWhisper", downloadWhisper);
+	ferretHost->Bind(L"downloadYtdlp", downloadYtdlp);
+	ferretHost->Bind(L"deleteYtdlp", deleteYtdlp);
+	ferretHost->Bind(L"cancelYtdlp", cancelYtdlp);
 	return true;
 }
 

@@ -30,6 +30,10 @@ import ToggleButton from "../ui/toggleButton.vue";
 		integrationsController.handleIntegrationAction(id, action);
 	}
 
+	function test(integration: Integrations){
+
+	}
+
 </script>
 
 <template>

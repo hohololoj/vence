@@ -207,7 +207,7 @@ ReturnCodes fillIntegrations(Integrations* integrationsInfo){
 	integrationFolderPath = path + L"\\ytdlp";
 	if(
 		dirExists(integrationFolderPath) &&
-		fileExists(integrationFolderPath + L"\\yt-dlp.exe") &&
+		fileExists(integrationFolderPath + L"\\ytdlp.exe") &&
 		fileExists(integrationFolderPath + L"\\version")
 	){
 		integrationFolderPath += L"\\version";

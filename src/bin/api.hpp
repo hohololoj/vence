@@ -16,13 +16,16 @@ HRESULT setTrackUpload(WORD flags, DISPPARAMS* params, VARIANT* result);
 HRESULT downloadFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result);
 HRESULT deleteFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result);
 HRESULT cancelFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result);
-HRESULT downloadYtDlp(WORD flags, DISPPARAMS* params, VARIANT* result);
+HRESULT downloadYtdlp(WORD flags, DISPPARAMS* params, VARIANT* result);
+HRESULT deleteYtdlp(WORD flags, DISPPARAMS* params, VARIANT* result);
+HRESULT cancelYtdlp(WORD flags, DISPPARAMS* params, VARIANT* result);
 HRESULT downloadWhisper(WORD flags, DISPPARAMS* params, VARIANT* result);
 
 int preloadLocalVideoW(WCHAR* path);
 int preloadLocalVideoA(char* path);
 
 void downloadFfmpegWorker();
+void downloadYtdlpWorker();
 
 class VenceAPI{
 

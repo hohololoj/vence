@@ -119,6 +119,8 @@ declare global {
 		deleteFfmpeg: () => Promise<void>;
 		cancelFfmpeg: () => Promise<void>;
 		downloadYtdlp: () => Promise<boolean>;
+		deleteYtdlp: () => Promise<void>;
+		cancelYtdlp: () => Promise<void>;
 		downloadWhisper: () => Promise<boolean>;
 	}
 
@@ -833,6 +835,16 @@ export class API{
 		console.log(1);
 		await this.ferret.cancelFfmpeg();
 	}
+	async downloadYtdlp(){
+		await this.ferret.downloadYtdlp();
+	}
+	async deleteYtdlp(){
+		await this.ferret.deleteYtdlp();
+	}
+	async cancelYtdlp(){
+		await this.ferret.cancelYtdlp();
+	}
+
 
 	setErrorHandler(cb: ErrorHandlerCallback){
 		this.errorCallback = cb;
