@@ -32,17 +32,22 @@ cl.exe ^
     loader.cpp ^
     HTTPLoader.cpp ^
     /Iinclude ^
-    /D_WIN32_WINNT=0x0A00^
+    /D_WIN32_WINNT=0x0A00 ^
     /DUNICODE ^
     /D_UNICODE ^
     include\WebView2LoaderStatic.lib ^
-    user32.lib ole32.lib oleaut32.lib comctl32.lib shell32.lib advapi32.lib uuid.lib^
-    /link /SUBSYSTEM:WINDOWS /DEBUG
+    user32.lib ole32.lib oleaut32.lib comctl32.lib shell32.lib advapi32.lib uuid.lib ^
+    /link /SUBSYSTEM:WINDOWS /DEBUG > dist\build.log 2>&1
 
 if errorlevel 1 (
-    echo [ERROR] Build failed
+    echo [ERROR] Build failed:
+    echo.
+    findstr /i /r /c:"error [A-Z0-9]*:" /c:"LNK[0-9]*:" dist\build.log
+    echo.
+    echo Full log saved to dist\build.log
     exit /b 1
 )
 
+del dist\build.log 2>nul
 echo [OK] dist\vence.exe
 endlocal
