@@ -197,8 +197,9 @@ ReturnCodes fillIntegrations(Integrations* integrationsInfo){
 			DWORD bRead = 0;
 			if(ReadFile(hFile, integrationsInfo->ffmpeg_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
 				integrationsInfo->ffmpeg_version[bRead] = '\0';
-				CloseHandle(hFile);
 				integrationsInfo->ffmpeg_state = INTEGRATION_INSTALLED;
+				CloseHandle(hFile);
+				hFile = INVALID_HANDLE_VALUE;
 			}
 		}
 	}
@@ -225,8 +226,9 @@ ReturnCodes fillIntegrations(Integrations* integrationsInfo){
 			DWORD bRead = 0;
 			if(ReadFile(hFile, integrationsInfo->ytdlp_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
 				integrationsInfo->ytdlp_version[bRead] = '\0';
-				CloseHandle(hFile);
 				integrationsInfo->ytdlp_state = INTEGRATION_INSTALLED;
+				CloseHandle(hFile);
+				hFile = INVALID_HANDLE_VALUE;
 			}
 		}
 	}
@@ -255,6 +257,7 @@ ReturnCodes fillIntegrations(Integrations* integrationsInfo){
 				integrationsInfo->whisper_version[bRead] = '\0';
 				integrationsInfo->whisper_state = INTEGRATION_INSTALLED;
 				CloseHandle(hFile);
+				hFile = INVALID_HANDLE_VALUE;
 			}
 		}
 	}
