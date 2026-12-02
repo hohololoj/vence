@@ -12,12 +12,14 @@ import Logo from "../icons/logo.vue";
 import CollapseButton from "../ui/collapseButton.vue";
 
 	const uiController = composer.uiController;
+	const settingsController = composer.settingsController;
 	const uiState = uiController.getUIState();
+	const settingsState = settingsController.getSettingsState();
 
 	const globalState = composer.getGlobalState();
 
 	function handleCollapse(){
-		uiController.toggleAside();
+		settingsController.switchAsideOpened();
 	}
 	function handleNavigate(screen: ScreensList){
 		uiController.setActiveScreen(screen);
@@ -35,40 +37,41 @@ import CollapseButton from "../ui/collapseButton.vue";
 </script>
 
 <template>
-	<div class="aside" :class="uiState.asideOpened ? 'aside_opened' : 'aside_closed'">
+	<div class="aside" :class="settingsState.asideOpened ? 'aside_opened' : 'aside_closed'">
 
 		<div class="aside__header">
-			<Logo v-if="uiState.asideOpened"/>
-			<CollapseButton @click="handleCollapse"/>
+			<Logo v-if="settingsState.asideOpened"/>
+			<CollapseButton @click="handleCollapse" :active="settingsState.asideOpened"/>
 		</div>
 
 		<div class="aside__menu">
 
-			<AsideMenuItem @click="handleNavigate(ScreensList.LIBRARY)" :text="'Библиотека'" :active="uiState.currentActiveScreen === ScreensList.LIBRARY">
+			<AsideMenuItem @click="handleNavigate(ScreensList.LIBRARY)" :text="'Библиотека'" :active="uiState.currentActiveScreen === ScreensList.LIBRARY" :aside-opened="settingsState.asideOpened">
 				<IconLibrary/>
 			</AsideMenuItem>
 
 			<AsideMenuItem @click="handleNavigate(ScreensList.LOADER)" :text="'Загрузки'" :active="
 				uiState.currentActiveScreen === ScreensList.LOADER || uiState.currentActiveScreen === ScreensList.PREVIEW || uiState.currentActiveScreen === ScreensList.META_INFO"
+			 	:aside-opened="settingsState.asideOpened"
 			>
 				<IconDownload/>
 			</AsideMenuItem>
 
-			<AsideMenuItem @click="handleNavigate(ScreensList.MANAGER)" :text="'Менеджер'" :active="uiState.currentActiveScreen === ScreensList.MANAGER">
+			<AsideMenuItem @click="handleNavigate(ScreensList.MANAGER)" :text="'Менеджер'" :active="uiState.currentActiveScreen === ScreensList.MANAGER" :aside-opened="settingsState.asideOpened">
 				<IconManager/>
 			</AsideMenuItem>
 
-			<AsideMenuItem @click="handleNavigate(ScreensList.TAGS)" :text="'Теги'" :active="uiState.currentActiveScreen === ScreensList.TAGS">
+			<AsideMenuItem @click="handleNavigate(ScreensList.TAGS)" :text="'Теги'" :active="uiState.currentActiveScreen === ScreensList.TAGS" :aside-opened="settingsState.asideOpened">
 				<IconTag/>
 			</AsideMenuItem>
 
-			<AsideMenuItem @click="handleNavigate(ScreensList.SETTINGS)" :text="'Настройки'" :active="uiState.currentActiveScreen === ScreensList.SETTINGS">
+			<AsideMenuItem @click="handleNavigate(ScreensList.SETTINGS)" :text="'Настройки'" :active="uiState.currentActiveScreen === ScreensList.SETTINGS" :aside-opened="settingsState.asideOpened">
 				<IconSettings/>
 			</AsideMenuItem>
 
 		</div>
 
-		<div class="aside__total-info" v-if="uiState.asideOpened">
+		<div class="aside__total-info" v-if="settingsState.asideOpened">
 			<span class="info-text"><span class="info-text__value">{{ globalState.appInfo.cVideos }}</span> видео · <span class="info-text__value">{{ sizeStr }}</span> {{ sizePoints }}</span>
 			<span class="info-version">v{{ globalState.appInfo.version }}</span>
 		</div>

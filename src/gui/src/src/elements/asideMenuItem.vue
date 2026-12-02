@@ -4,10 +4,8 @@
 	interface AsideMenuItemProps{
 		text: string;
 		active: boolean;
+		asideOpened: boolean;
 	}
-
-	const uiController = composer.uiController;
-	const uiState = uiController.getUIState();
 
 	const props = defineProps<AsideMenuItemProps>();
 	const emit = defineEmits(['click'])
@@ -15,11 +13,11 @@
 </script>
 
 <template>
-	<div class="aside-menu-item" :class="{'aside-menu-item_active': props.active, 'aside-menu-item_collapsed': (uiState.asideOpened === false)}" @click="emit('click')">
+	<div class="aside-menu-item" :class="{'aside-menu-item_active': props.active, 'aside-menu-item_collapsed': (props.asideOpened === false)}" @click="emit('click')">
 		<div class="aside-menu-item__active-marker" :class="props.active && 'aside-menu-item__active-marker_shown'"></div>
 		<div class="aside-menu-item__content">
 			<div class="aside-menu-item__content__icon"><slot/></div>
-			<div class="aside-menu-item__content__text" v-if="uiState.asideOpened">{{ props.text }}</div>
+			<div class="aside-menu-item__content__text" v-if="props.asideOpened">{{ props.text }}</div>
 		</div>
 	</div>
 </template>

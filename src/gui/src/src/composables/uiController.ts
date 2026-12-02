@@ -18,7 +18,6 @@ export const enum ModalsList{
 }
 
 interface UIState{
-	asideOpened: boolean;
 	currentActiveScreen: ScreensList;
 	activeModal: ModalsList
 }
@@ -31,8 +30,7 @@ export class UIController{
 	constructor(composer: ComposerType){
 		this.composer = composer;
 		this.state = reactive<UIState>({
-			asideOpened: true,
-			currentActiveScreen: ScreensList.SETTINGS,
+			currentActiveScreen: ScreensList.LOADER,
 			activeModal: ModalsList.NOTHING,
 		})
 		this.composer.api.registerDragLeaveCallback(this.onDragLeave);
@@ -47,9 +45,6 @@ export class UIController{
 		this.setActiveScreen(ScreensList.LOADER);
 	}
 
-	toggleAside(){
-		this.state.asideOpened = !this.state.asideOpened;
-	}
 	setActiveScreen(screen: ScreensList){
 		this.state.currentActiveScreen = screen;
 	}

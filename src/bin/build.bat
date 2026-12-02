@@ -30,6 +30,7 @@ cl.exe ^
     include\miniz\miniz.c ^
     include\sqlite3.c ^
     loader.cpp ^
+    settings.cpp ^
     HTTPLoader.cpp ^
     /Iinclude ^
     /D_WIN32_WINNT=0x0A00 ^

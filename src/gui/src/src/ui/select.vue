@@ -19,7 +19,7 @@ import IconArrow from "../icons/icon-arrow.vue";
 
 	const props = defineProps<SelectProps>();
 	const emit = defineEmits(['select']);
-
+	
 	const selectState = reactive<SelectState>({
 		opened: false
 	})
@@ -38,7 +38,7 @@ import IconArrow from "../icons/icon-arrow.vue";
 	<div class="select" :class="selectState.opened ? 'select_opened' : ''">
 		<div class="select__inner">
 			<div class="select__inner__current" @click="switchSelectOpened">
-				<p class="select__text">{{ props.selected ? props.options.find(option => option.valueId === props.selected)?.value : 'Ничего не выбрано' }}</p>
+				<p class="select__text">{{ props.selected != undefined ? props.options.find(option => option.valueId === props.selected)?.value : 'Ничего не выбрано' }}</p>
 				<div class="select__open-button-wrapper">
 					<IconArrow direction="right"/>
 				</div>

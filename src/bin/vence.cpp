@@ -5,6 +5,7 @@
 #include "server.hpp"
 #include "db.hpp"
 #include "loader.hpp"
+#include "settings.hpp"
 
 #define WINDOW_WIDTH 1920
 #define WINDOW_HEIGHT 1080
@@ -128,6 +129,13 @@ int WINAPI wWinMain(
 		}
 	}
 
+	SettingsController* settingsController = new SettingsController(db);
+	ReturnCodes venceStatus = settingsController->init();
+	if(venceStatus != VENCE_OK){
+		std::wstring message = L"Settings init failed, errCode: " + std::to_wstring(venceStatus);
+		fall(message.c_str());
+	}
+
 	VenceLoader* loader = new VenceLoader(db, api);
 	api->setLoaderPtr(loader);
 	api->setMainHWND(ferret.GetHWND());
@@ -136,7 +144,7 @@ int WINAPI wWinMain(
 	std::wstring serverWorkpath = cwd;
 	serverWorkpath += L"/";
 	serverSettings.workpath = serverWorkpath.data();
-	VenceServer* server = new VenceServer(&serverSettings, db, api);
+	VenceServer* server = new VenceServer(&serverSettings, db, api, settingsController);
 	int port = server->startServer();
 	if(port == SRV_NO_PORT){
 		fall(L"Не удалось получить свободный порт");

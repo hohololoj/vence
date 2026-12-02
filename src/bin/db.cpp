@@ -173,6 +173,32 @@ int VenceDB::migrate(){
 		return DB_FAILED_TO_MIGRATE;
 	}
 
+	//таблица Settings
+	status = sqlite3_exec(
+		this->db,
+		"CREATE TABLE IF NOT EXISTS Settings("
+		"id INTEGER PRIMARY KEY CHECK(id = 1),"
+		"mask1 INTEGER NOT NULL DEFAULT 0,"
+		"maxVideoResolution INTEGER NOT NULL DEFAULT 0"
+		")",
+		NULL,
+		NULL,
+		NULL
+	);
+	if(status != SQLITE_OK){
+		return DB_FAILED_TO_MIGRATE;
+	}
+	status = sqlite3_exec(
+		this->db,
+		"INSERT OR IGNORE INTO Settings VALUES (1, 0, 0)",
+		NULL,
+		NULL,
+		NULL
+	);
+	if(status != SQLITE_OK){
+		return DB_FAILED_TO_MIGRATE;
+	}
+
 	return DB_OK;
 }
 
@@ -1602,5 +1628,55 @@ int VenceDB::editNote(INT64 id, const char* text, UINT bText){
 		return DB_NOT_FOUND;
 	}
 
+	return DB_OK;
+}
+
+int VenceDB::getSettings(SettingsDBView* sdbv){
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "SELECT * FROM Settings WHERE id = 1");
+	if(status != SQLITE_OK){
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		sqlite3_finalize(stmt);
+		if(status == SQLITE_DONE){return DB_NOT_FOUND;}
+		return mapSQLiteErr(status);
+	}
+
+	
+	sdbv->mask1 = sqlite3_column_int64(stmt, 1);
+	sdbv->maxVideoResolution = sqlite3_column_int(stmt, 2);
+
+	sqlite3_finalize(stmt);
+	return DB_OK;
+}
+int VenceDB::updateSettings(SettingsDBView* sdbv){
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "UPDATE Settings SET mask1 = ?1, maxVideoResolution = ?2 WHERE id = 1");
+	if(status != SQLITE_OK){
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int64(stmt, 1, sdbv->mask1);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int(stmt, 2, sdbv->maxVideoResolution);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
+		sqlite3_finalize(stmt);
+		return mapSQLiteErr(status);
+	}
+
+	sqlite3_finalize(stmt);
 	return DB_OK;
 }

@@ -30,6 +30,9 @@ export default defineConfig({
       },
       '/version': {
         target: 'http://127.0.0.1:5440'
+      },
+      '/settings': {
+        target: 'http://127.0.0.1:5440'
       }
     }
   }

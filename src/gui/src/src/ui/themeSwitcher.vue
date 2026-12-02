@@ -1,6 +1,6 @@
 <script setup lang="ts">
+import { Themes } from "../composables/api.ts";
 import { composer } from "../composables/composer.ts";
-import { Themes } from "../composables/settingsController.ts";
 import IconBright from "../icons/icon-bright.vue";
 import IconDark from "../icons/icon-dark.vue";
 

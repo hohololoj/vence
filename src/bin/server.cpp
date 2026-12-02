@@ -6,6 +6,7 @@
 #include "api.hpp"
 #include "returnCodes.hpp"
 #include "vence.version.hpp"
+#include "settings.hpp"
 
 #pragma warning(push)
 #pragma warning(disable: 4996)
@@ -266,10 +267,11 @@ ReturnCodes fillIntegrations(Integrations* integrationsInfo){
 	return VENCE_OK;
 }
 
-VenceServer::VenceServer(ServerSettings* serverSettings, VenceDB* db, VenceAPI* api){
+VenceServer::VenceServer(ServerSettings* serverSettings, VenceDB* db, VenceAPI* api, SettingsController* settingsController){
 	this->workpath = serverSettings->workpath;
 	this->db = db;
 	this->api = api;
+	this->settingsController = settingsController;
 }
 VenceServer::~VenceServer(){}
 
@@ -1761,6 +1763,78 @@ void VenceServer::getVersion(const httplib::Request& req, httplib::Response& res
 	return;
 }
 
+void VenceServer::getSettings(const httplib::Request& req, httplib::Response& res){
+	SettingsPublicView spv;
+
+	this->settingsController->getSettings(&spv);
+
+	std::string json;
+	json.reserve(1024);
+	json += "{\"status\": true, \"settings\": {";
+	json += "\"asideOpened\": ";
+	json += spv.aside_opened ? "true" : "false";
+	json += ",\"theme\": ";
+	json += spv.theme ? "1" : "0";
+	json += ",\"autoplay\": ";
+	json += spv.autoplay ? "true" : "false";
+	json += ",\"maxVideoResolution\": ";
+	json += std::to_string(spv.maxVideoResolution);
+	json += "}}";
+
+	res.status = 200;
+	res.set_content(json, "application/json");
+	return;
+}
+void VenceServer::updateSettings(const httplib::Request& req, httplib::Response& res){
+	rapidjson::Document d;
+	d.Parse(req.body.c_str(), req.body.length());
+
+	if(d.HasParseError()){
+		setResFailCode(res, 400, VENCE_BAD_INPUT);
+		return;
+	}
+	if(!d.IsObject()){
+		setResFailCode(res, 400, VENCE_BAD_INPUT);
+		return;
+	}
+
+	if(!d.HasMember("asideOpened") || !d["asideOpened"].IsBool()){
+		setResFailCode(res, 400, VENCE_BAD_INPUT);
+		return;
+	}
+	if(!d.HasMember("theme") || !d["theme"].IsInt()){
+		setResFailCode(res, 400, VENCE_BAD_INPUT);
+		return;
+	}
+	if(!d.HasMember("autoplay") || !d["autoplay"].IsBool()){
+		setResFailCode(res, 400, VENCE_BAD_INPUT);
+		return;
+	}
+
+	if(!d.HasMember("maxVideoResolution") || !d["maxVideoResolution"].IsInt()){
+		setResFailCode(res, 400, VENCE_BAD_INPUT);
+		return;
+	}
+
+	SettingsPublicView spv;
+
+	spv.aside_opened = d["asideOpened"].GetBool();
+	spv.autoplay = d["autoplay"].GetBool();
+	spv.theme = (UCHAR)d["theme"].GetInt();
+	spv.maxVideoResolution = d["maxVideoResolution"].GetInt();
+
+	ReturnCodes status = this->settingsController->updateSettings(&spv);
+
+	if(status != VENCE_OK){
+		setResFailCode(res, 500, status);
+		return;
+	}
+
+	res.status = 200;
+	res.set_content("{\"status\": true}", "application/json");
+	return;
+}
+
 void VenceServer::sendIndex(const httplib::Request& req, httplib::Response& res){
 	HANDLE hFile = CreateFileW(
 		L"index.html",
@@ -1881,6 +1955,13 @@ int VenceServer::startServer(){
 	});
 	this->server.Get("/version", [this](const httplib::Request& req, httplib::Response& res){
 		this->getVersion(req, res);
+	});
+
+	this->server.Get("/settings", [this](const httplib::Request& req, httplib::Response& res){
+		this->getSettings(req, res);
+	});
+	this->server.Put("/settings", [this](const httplib::Request& req, httplib::Response& res){
+		this->updateSettings(req, res);
 	});
 
 	this->server.Get("/", [this](const httplib::Request& req, httplib::Response& res){

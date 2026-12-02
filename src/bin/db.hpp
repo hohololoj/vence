@@ -136,6 +136,11 @@ struct DynamicNote{
 	int cText;
 };
 
+struct SettingsDBView{
+	INT64 mask1;
+	int maxVideoResolution;
+};
+
 class VenceDB{
 	private:
 
@@ -178,4 +183,7 @@ class VenceDB{
 		int deleteNote(INT64 id);
 		int batchDeleteNote(INT64* id, INT64 cNotes);
 		int editNote(INT64 id, const char* text, UINT bText);
+
+		int getSettings(SettingsDBView* sdbv);
+		int updateSettings(SettingsDBView* sdbv);
 };

@@ -23,7 +23,7 @@ import ToggleButton from "../ui/toggleButton.vue";
 
 	const settingsActions = {
 		handleSwitchAutoplay: () => {settingsController.switchAutoplay()},
-		handleSetDownloadQuality: (q: DownloadQuality) => {settingsController.setDownloadQuality(q)}
+		handleSetDownloadQuality: (q: DownloadQuality) => {settingsController.setMaxVideoResolution(q)}
 	}
 
 	function handleIntegrationAction(id: string, action: string){
@@ -59,7 +59,7 @@ import ToggleButton from "../ui/toggleButton.vue";
 
 					<Select 
 						:options="Object.keys(DownloadQualityTextRU).map((key) => {return {valueId: Number(key), value: DownloadQualityTextRU[key]}})"
-						:selected="settingsState.downloadQuality"
+						:selected="settingsState.maxVideoResolution"
 						@select="(q: DownloadQuality) => {settingsActions.handleSetDownloadQuality(q)}"
 					/>
 

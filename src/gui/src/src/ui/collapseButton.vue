@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { composer } from "../composables/composer.ts";
 import IconArrow from "../icons/icon-arrow.vue";
 
-const uiController = composer.uiController;
-const uiState = uiController.getUIState();
+interface CollapseButtonProps{
+	active: boolean;
+}
+const props = defineProps<CollapseButtonProps>()
 
 const emit = defineEmits(['click']);
 
@@ -11,7 +12,7 @@ const emit = defineEmits(['click']);
 
 <template>
 	<button class="button-collapse" @click="emit('click')">
-		<IconArrow :direction="uiState.asideOpened ? 'left' : 'right' "/>
+		<IconArrow :direction="props.active ? 'left' : 'right' "/>
 	</button>
 </template>
 

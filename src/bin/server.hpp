@@ -6,6 +6,7 @@
 #include "httplib.h"
 #include <thread>
 #include "db.hpp"
+#include "settings.hpp"
 
 #define SRV_OK 0
 #define SRV_NO_PORT -1
@@ -53,6 +54,7 @@ class VenceServer{
 		std::thread serverThread;
 		VenceDB* db;
 		VenceAPI* api;
+		SettingsController* settingsController;
 
 		void getTagsList(const httplib::Request& req, httplib::Response& res);
 		void getTagsCount(const httplib::Request& req, httplib::Response& res);
@@ -85,9 +87,12 @@ class VenceServer{
 		void getIntegrations(const httplib::Request& req, httplib::Response& res);
 		void getVersion(const httplib::Request& req, httplib::Response& res);
 		
+		void getSettings(const httplib::Request& req, httplib::Response& res);
+		void updateSettings(const httplib::Request& req, httplib::Response& res);
+
 	public: 
 
-		VenceServer(ServerSettings* serverSettings, VenceDB* db, VenceAPI* api);
+		VenceServer(ServerSettings* serverSettings, VenceDB* db, VenceAPI* api, SettingsController* settingsController);
 		~VenceServer();
 
 		int startServer();

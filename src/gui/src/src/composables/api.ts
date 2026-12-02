@@ -236,6 +236,7 @@ export type GetTagsListServerResponse = TagGroup[];
 export type AddTagResponse = WithSuccessData<{returnId: number}>
 type GetSingleTagResponse = WithSuccessData<{tag: Tag}>;
 type TagExistsResponse = WithSuccessData<{exists: boolean}>;
+export type GetSettingsResponse = WithSuccessData<{settings: Settings}>
 
 interface SearchTagResponse{
 	[key: string]: Tag;
@@ -327,6 +328,18 @@ interface AppVersion{
 	version: string;
 }
 type GetAppVersionResponse = WithSuccessData<AppVersion>;
+
+//Settings
+export const enum Themes{
+	DARK = 0,
+	BRIGHT = 1
+}
+export interface Settings{
+	asideOpened: boolean;
+	theme: Themes;
+	autoplay: boolean;
+	maxVideoResolution: number;
+}
 
 export class API{
 
@@ -845,6 +858,30 @@ export class API{
 		await this.ferret.cancelYtdlp();
 	}
 
+	//settings
+	async getSettings(): Promise<GetSettingsResponse>{
+		const res = await fetch('/settings');
+
+		const json = await this.unwrapRes<GetSettingsResponse>(res);
+		if(json === null){
+			return this.unknownError();
+		}
+
+		return json;
+	}
+	async updateSettings(settings: Settings): Promise<CommonStatusResponseCode>{
+		const res = await fetch('/settings', {
+			method: 'PUT',
+			body: JSON.stringify(settings)
+		});
+
+		const json = await this.unwrapRes<CommonStatusResponseCode>(res);
+		if(json === null){
+			return this.unknownError();
+		}
+
+		return json;
+	}
 
 	setErrorHandler(cb: ErrorHandlerCallback){
 		this.errorCallback = cb;
