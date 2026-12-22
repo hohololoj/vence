@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { TLDS } from "../util/TLDSet";
-import { VenceError, VideoStates, type API, type Tag, type UpdateVideo, type Video, type VideoID } from "./api";
+import { VenceError, VideoStates, type API, type NewUploadTask, type Tag, type UpdateUploadVideoData, type UpdateVideo, type Video, type VideoID } from "./api";
 import type { ComposerType } from "./composer";
 import type { ErrorController } from "./errorController";
 import { ScreensList, type UIController } from "./uiController";
@@ -92,12 +92,49 @@ export class LoaderController{
 		this.api.registerUpdateLoadingStatusCallback(this.updateLoadingProgress);
 		this.api.registerUpdateVideoStateCallback(this.updateVideoState);
 		this.api.registerUpdateVideoPreviewStateCallback(this.updateVideoPreviewState);
+		this.api.registerPushNewUploadTaskCallback(this.pushNewUploadTaskCallback);
+		this.api.registerOrderDeleteUploadTaskCallback(this.deleteUploadCallback);
+		this.api.registerOrderUpdateUploadVideoDataCallback(this.updateUploadVideoData);
 	}
 
 	useAsTextarea(el: HTMLTextAreaElement | null){this.el = el;}
 
 	private updateUploadsCallback = async () => {
 		await this.updateUploadsList();
+	}
+	private pushNewUploadTaskCallback = (task: NewUploadTask) => {
+		console.log('pushNewUploadTaskCallback() call');
+		console.log('data: ', task);
+		if(this.state.uploadVideos[task.id] != undefined){return;}
+		const newLoaderVideo: LoaderVideo = {
+			progress_percents: 0,
+			cEnd: null,
+			codec: 0,
+			countPoints: null,
+			cStart: null,
+			duration_ms: 0,
+			error: false,
+			error_type: 0,
+			etaSec: null,
+			file_extension: '',
+			file_size_bytes: 0,
+			has_meta: false,
+			has_preview: false,
+			is_encrypted: false,
+			name: task.name,
+			recode_recommended: false,
+			speed: null,
+			speedPoints: null,
+			state: task.state,
+			updated_at: task.updatedAt,
+		}
+		this.state.uploadVideos[task.id] = newLoaderVideo;
+	}
+	private deleteUploadCallback = (videoId: VideoID) => {
+		console.log('deleteUploadCallback() call, id: ', videoId);
+		if(this.state.uploadVideos[videoId]){
+			delete this.state.uploadVideos[videoId];
+		}
 	}
 	private updateUploadsList = async () => {
 		const videos = (await this.api.getUploadingVideos());
@@ -130,11 +167,17 @@ export class LoaderController{
 		}
 	}
 	private updateVideoState = (updateVideo: UpdateVideo) => {
-		const video = this.state.uploadVideos[`${updateVideo.id}`];
-		if(video){
-			video.state = updateVideo.state;
-			video.error = updateVideo.error;
-			video.error_type = updateVideo.error_type;
+		if(updateVideo.error){
+			delete this.state.uploadVideos[`${updateVideo.id}`];
+			//TODO: Дописать когда ошибочные будут в стейте
+		}
+		else{
+			const video = this.state.uploadVideos[`${updateVideo.id}`];
+			if(video){
+				video.state = updateVideo.state;
+				video.error = updateVideo.error;
+				video.error_type = updateVideo.error_type;
+			}
 		}
 	}
 	private updateVideoPreviewState = (id: VideoID, has_preview: boolean) => {
@@ -143,6 +186,12 @@ export class LoaderController{
 			video.has_preview = has_preview;
 		}
 	}
+	private updateUploadVideoData = (data: UpdateUploadVideoData) => {
+		const {id, ...rest} = data;
+		if(this.state.uploadVideos[id] != undefined){
+			Object.assign(this.state.uploadVideos[id], rest);
+		}
+	} 
 
 	private isPath(str: string): boolean{
 		const lstr = str.toLowerCase();
@@ -464,8 +513,38 @@ export class LoaderController{
 
 		this.calcNewHeight()
 	}
-	private startLoad(){
-		console.log('loading started');
+	private async startLoad(){
+		const nLines = this.el!.value.split('\n');
+		const normalized = nLines.flatMap((nLine) => this.tokenize(nLine));
+
+		const validateOk = normalized.every((item) => item.rejected.length === 0);
+		if(!validateOk){
+			this.state.validationState = ValidationState.ERR;
+			return;
+		}
+
+		const lines = [];
+		for(let i = 0; i < normalized.length; i++){
+			lines.push(...normalized[i].lines);
+		}
+
+		const urls = lines.filter((line) => line.type === "url");
+		const paths = lines.filter((line) => line.type === 'path');
+
+		const cleanUrls = urls
+			.map(urlObj => urlObj.value.trim())
+			.filter(url => url.length > 0);
+		const urlsDoubleNullTerminated = cleanUrls.length > 0
+			? cleanUrls.join('\n') + '\n\n'
+			: '\n\n';
+		
+		
+		console.log('urls: ', JSON.stringify(urlsDoubleNullTerminated));
+		console.log('paths: ', paths);
+
+		await this.api.loadVideosFromURLs(urlsDoubleNullTerminated);
+		
+		
 	}
 
 	private stringify(strings: {lines: SearchObject[], rejected: SearchObject[]}[]): string{
@@ -479,8 +558,8 @@ export class LoaderController{
 			rejected.push(...strings[i].rejected);
 		}
 
-		pasteText += lines.map(line => line.value).join(';\n') + (lines.length !== 0 ? ';\n' : '');
-		pasteText += rejected.map(rejected => rejected.value).join(';\n') + (rejected.length !== 0 ? ';\n' : '');
+		pasteText += lines.map(line => line.value.trim()).join(';\n') + (lines.length !== 0 ? ';\n' : '');
+		pasteText += rejected.map(rejected => rejected.value.trim()).join(';\n') + (rejected.length !== 0 ? ';\n' : '');
 
 		return pasteText;
 	}
@@ -505,7 +584,7 @@ export class LoaderController{
 		this.state.validationState = ValidationState.EMPTY;
 		const currentStrings = this.el!.value;
 
-		const pasteValue = e.clipboardData?.getData('text').trim() || '';
+		const pasteValue = e.clipboardData?.getData('text').trim().replaceAll(/\r/g, '') || '';
 		if(pasteValue.length === 0){
 			return
 		}
@@ -597,7 +676,6 @@ export class LoaderController{
 
 	async updateMeta(meta: UpdateVideoMeta): Promise<VenceError>{
 		const tagsIds = meta.tags.map(id => Number(id));
-		console.log('loaderController(tagIds): ', tagsIds);
 		const videoId = parseInt(meta.video_id);
 		if(isNaN(videoId)){
 			return VenceError.VENCE_ID_NOT_PRESENT

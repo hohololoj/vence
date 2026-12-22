@@ -20,6 +20,8 @@ export const enum VenceError {
 	VENCE_NO_CWD = 6,
 	VENCE_ID_NOT_PRESENT = 7,
 	VENCE_ARCHIVE_CORRUPTED = 8,
+	VENCE_NO_YTDLP = 9,
+	VENCE_SETTINGS_NOT_FOUND = 10,
 
 	// file validation 1000
 	VENCE_FILE_EXTENSION_NOT_FOUND = 1001,
@@ -79,6 +81,7 @@ export const enum VenceError {
 	VENCE_HTTP_REQUEST_REJECTED = 4013,
 
 	// fatal
+	VENCE_UNKNOWN = 9998,
 	VENCE_FATAL = 9999,
 }
 
@@ -93,7 +96,12 @@ export const enum VideoStates{
 	PREVIEW_FAIL = 6,
 	META_PENDING = 7,
 	META_OK = 8,
-	META_FAIL = 9
+	META_FAIL = 9,
+	VIDEO_DOWNLOAD_ERROR = 10,
+	VIDEO_DOWNLOAD_PENDING = 11,
+	VIDEO_DOWNLOADING = 12,
+	VIDEO_DOWNLOADED = 13,
+	VIDEO_PRELOAD_PENDING = 14
 }
 
 export const enum Integrations{
@@ -122,6 +130,7 @@ declare global {
 		deleteYtdlp: () => Promise<void>;
 		cancelYtdlp: () => Promise<void>;
 		downloadWhisper: () => Promise<boolean>;
+		downloadVideosFromUrls: (doubleNullTerminatedUrls: string) => Promise<VenceError>;
 	}
 
 	interface IWV2 {
@@ -154,10 +163,7 @@ interface ErrorEvent{
 	errCode: number;
 }
 interface UpdateUploadsOrderEvent{
-	event: 'preloadSteady';
-}
-interface PreloadSteadyEvent{
-	event: 'preloadSteady';
+	event: 'updateUploadsOrder';
 }
 interface UpdateVideoStateEvent{
 	event: 'updateVideoState';
@@ -189,11 +195,30 @@ interface OnIntegrationLoadedEvent{
 	integration: Integrations;
 	status: boolean;
 }
+export interface NewUploadTask{
+	id: VideoID;
+	name: string;
+	state: VideoStates;
+	updatedAt: number;
+}
+interface OrderPushNewUploadTaskEvent{
+	event: 'orderPushNewUploadTask';
+	task: NewUploadTask;
+}
+interface OrderDeleteUploadTaskEvent{
+	event: 'orderDeleteUploadTask';
+	videoId: VideoID;
+}
+interface OrderUpdateUploadVideoData{
+	event: 'orderUpdateUploadVideoData',
+	data: UpdateUploadVideoData;
+}
 type PostMessageData = 
 	DragLeaveEvent | DropEvent | ErrorEvent |
-	UpdateUploadsOrderEvent | UpdateLoadingProgressEvent | PreloadSteadyEvent |
+	UpdateUploadsOrderEvent | UpdateLoadingProgressEvent |
 	UpdateVideoStateEvent | UpdateVideoPreviewState | UpdateIntegrationProgressEvent |
-	OnIntegrationLoadedEvent;
+	OnIntegrationLoadedEvent | OrderPushNewUploadTaskEvent | OrderDeleteUploadTaskEvent |
+	OrderUpdateUploadVideoData;
 
 export type PostMessageCallback = (e: MessageEvent) => void;
 export type ErrorHandlerCallback = (errCode: number) => void;
@@ -203,6 +228,9 @@ export type UpdateVideoStateCallback = (updateVideo: UpdateVideo) => void;
 export type UpdateVideoPreviewStateCallback = (id: VideoID, has_preview: boolean) => void;
 export type UpdateIntegrationProgressCallback = (integration: Integrations, progress_percents: number, cCurrent: number, cTotal: number, speed: string) => void;
 export type OnIntegrationLoadedCallback = (integration: Integrations, status: boolean) => void;
+export type OrderPushNewUploadTaskCallback = (task: NewUploadTask) => void;
+export type OrderDeleteUploadTaskCallback = (videoId: VideoID) => void;
+export type OrderUpdateUploadVideoDataCallback = (data: UpdateUploadVideoData) => void;
 
 // Count Tags
 interface TagsCountResponse{
@@ -266,6 +294,9 @@ export interface Video{
 	recode_recommended: boolean;
 	is_encrypted: boolean;
 	updated_at: number;
+}
+export type UpdateUploadVideoData = Partial<Video> & {
+	id: number;
 }
 export interface UpdateVideo{
 	id: number;
@@ -353,6 +384,9 @@ export class API{
 	private updateVideoPreviewStateCallback: UpdateVideoPreviewStateCallback | null = null;
 	private updateIntegrationProgressCallback: UpdateIntegrationProgressCallback | null = null;
 	private onIntegrationLoadedCallback: OnIntegrationLoadedCallback | null = null;
+	private pushNewUploadTaskCallback: OrderPushNewUploadTaskCallback | null = null;
+	private orderDeleteUploadTaskCallback: OrderDeleteUploadTaskCallback | null = null;
+	private orderUpdateUploadVideoDataCallback: OrderUpdateUploadVideoDataCallback | null = null;
 
 	private searchTagAbortController: AbortController | null = null;
 
@@ -386,7 +420,7 @@ export class API{
 				}
 				break;
 			}
-			case 'preloadSteady': {
+			case 'updateUploadsOrder': {
 				if(this.updateUploadCallback){
 					this.updateUploadCallback();
 				}
@@ -416,6 +450,27 @@ export class API{
 			case 'onIntegrationLoaded':{
 				if(this.onIntegrationLoadedCallback){
 					this.onIntegrationLoadedCallback(data.integration, data.status);
+				}
+				break;
+			}
+			case 'orderPushNewUploadTask':{
+				console.log('event: orderPushNewUploadTask\ntask:',data.task);
+				if(this.pushNewUploadTaskCallback){
+					this.pushNewUploadTaskCallback(data.task);
+				}
+				break;
+			}
+			case 'orderDeleteUploadTask':{
+				console.log('OrderDeleteUploadTaskCallback, videoId:', data.videoId);
+				if(this.orderDeleteUploadTaskCallback){
+					this.orderDeleteUploadTaskCallback(data.videoId);
+				}
+				break;
+			}
+			case 'orderUpdateUploadVideoData':{
+				console.log('OrderUpdateUploadVideoDataCallback data: ', data.data);
+				if(this.orderUpdateUploadVideoDataCallback){
+					this.orderUpdateUploadVideoDataCallback(data.data);
 				}
 				break;
 			}
@@ -468,6 +523,9 @@ export class API{
 	registerUpdateVideoPreviewStateCallback(cb: UpdateVideoPreviewStateCallback){this.updateVideoPreviewStateCallback = cb;}
 	registerUpdateIntegrationProgressCallback(cb: UpdateIntegrationProgressCallback){this.updateIntegrationProgressCallback = cb;}
 	registerOnIntegrationLoadedCallback(cb: OnIntegrationLoadedCallback){this.onIntegrationLoadedCallback = cb;}
+	registerPushNewUploadTaskCallback(cb: OrderPushNewUploadTaskCallback){this.pushNewUploadTaskCallback = cb;}
+	registerOrderDeleteUploadTaskCallback(cb: OrderDeleteUploadTaskCallback){this.orderDeleteUploadTaskCallback = cb;}
+	registerOrderUpdateUploadVideoDataCallback(cb: OrderUpdateUploadVideoDataCallback){this.orderUpdateUploadVideoDataCallback = cb;}
 
 	async getTagsCount(): Promise<TagsCountResponse>{
 
@@ -758,6 +816,9 @@ export class API{
 			return this.unknownError();
 		}
 		return json;
+	}
+	async loadVideosFromURLs(doubleNullTerminatedUrls: string):Promise<VenceError>{
+		return await this.ferret.downloadVideosFromUrls(doubleNullTerminatedUrls);
 	}
 
 	async getNote(id: number | string): Promise<GetNoteResponse>{

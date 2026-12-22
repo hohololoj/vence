@@ -4,14 +4,24 @@
 #include "api.hpp"
 #include "db.hpp"
 #include <string>
+#include <thread>
+#include <atomic>
+#pragma warning(push)
+#pragma warning(disable: 4996)
+#pragma warning(disable: 5054)
+#include "rapidjson/document.h"
+#include "rapidjson/error/en.h"
+#include "rapidjson/writer.h"
+#include "rapidjson/stringbuffer.h"
+#pragma warning(pop)
+#include <malloc.h>
 
+static INT64 lastPercents = -1;
 
-VenceLoader::VenceLoader(VenceDB* db, VenceAPI* api){
-	this->db = db;
-	this->api = api;
-};
-VenceLoader::~VenceLoader(){};
+//private
 
+//Общие
+//отправляет ивент в js, обновляет прогресс бар по айди
 void VenceLoader::updateVideoOperationProgress(INT64 id, int percents){
 	std::wstring message = L"{\"event\": \"updateLoadingStatus\", \"status\": [";
 	message += std::to_wstring(id);
@@ -20,100 +30,287 @@ void VenceLoader::updateVideoOperationProgress(INT64 id, int percents){
 	message += L"]}";
 	this->api->postMessageJSON(message.c_str());
 }
-void VenceLoader::updateVideoState(INT64 id, int state, int error, int error_type){
-	std::wstring message = L"{\"event\": \"updateVideoState\", \"id\": " +
-	std::to_wstring(id) + 
-	L", \"state\": " +
-	std::to_wstring(state) +
-	L", \"error\": " +
-	(error ? L"true" : L"false") + 
-	L", \"error_type\": " +
-	std::to_wstring(error_type) +
-	L"}";
+//отправляет ивент в js, пушит новое видео в uploads state (loaderController)
+void VenceLoader::orderPushNewUploadTask(TaskData* td, INT64 updatedAt){
+	if(td->videoId == -1){
+		std::wstring out = L"received not filled id, absolutePath: ";
+		out += td->absolutePath != NULL ? td->absolutePath : L"NULL";
+		out += L" url: ";
+		out += td->url != NULL ? td->url : L"NULL";
+		OutputDebugStringW(out.c_str());
+		return;
+	}
+	std::wstring message = L"{\"event\": \"orderPushNewUploadTask\", \"task\": { \"id\": ";
+	message += std::to_wstring(td->videoId);
+	message += L", \"name\": \"Untitled\", \"state\": ";
+	message += std::to_wstring(td->state);
+	message += L", \"updatedAt\": ";
+	message += std::to_wstring(updatedAt);
+	message += L"}}";
 	this->api->postMessageJSON(message.c_str());
+
+	std::wstring out = L"orderToPush data: " + message;
+	OutputDebugStringW(out.c_str());
+	return;
 }
+//отправляет ивент в js, обновляет точечно стейт видео
+void VenceLoader::orderUpdateVideoState(UpdateVideoState* uvs){
+	std::wstring json = L"{\"event\": \"updateVideoState\", \"id\": ";
+	json += std::to_wstring(uvs->id);
+	json += L", \"state\": ";
+	json += std::to_wstring(uvs->state);
+	json += L", \"error\": ";
+	json += uvs->error ? L"true" : L"false";
+	json += L", \"error_type\": ";
+	json += std::to_wstring(uvs->error_type);
+	json += L"}";
+	this->api->postMessageJSON(json.c_str());
+}
+void VenceLoader::orderUpdateUploadVideoData(UpdateUploadVideo* uuv){
+	std::wstring jsonStr = L"{\"event\": \"orderUpdateUploadVideoData\", \"data\": {";
 
-void VenceLoader::handleDropFilesW(const WCHAR *paths) {
-	WCHAR workBuf[MAX_NT_PATH];
-	int workBufIdx = 0;
+	jsonStr += L"\"id\": ";
+	jsonStr += std::to_wstring(uuv->id);
 
-	int index = 0;
-	while (index < MAX_NT_PATH && paths[index] != L'\0') {
-		while (workBufIdx < MAX_NT_PATH && paths[index] != L'\0') {
-			workBuf[workBufIdx] = paths[index];
-			index++;
-			workBufIdx++;
-		}
-		index++;
-		workBuf[workBufIdx] = L'\0';
-
-		int status = saveLocalVideoW(workBuf);
-		if (status != VENCE_OK) {
-			std::wstring message = L"{\"event\": \"error\", \"errCode\": " + std::to_wstring(status) + L"}";
-			this->api->postMessageJSON(message.c_str());
-		}
-
-		workBufIdx = 0;
+	// name: string;
+	if(uuv->name != NULL){
+		jsonStr += L", \"name\": \"";
+		jsonStr += uuv->name;
+		jsonStr += L"\"";
 	}
 
-	std::wstring message = L"{\"event\": \"preloadSteady\"}";
-	this->api->postMessageJSON(message.c_str());
-	this->handleReadyPreload();
-}
-
-void VenceLoader::handleDropFilesA(const char *paths) {
-	char workBuf[MAX_NT_PATH];
-	int workBufIdx = 0;
-
-	int index = 0;
-	while (index < MAX_NT_PATH && paths[index] != '\0') {
-		while (workBufIdx < MAX_NT_PATH && paths[index] != '\0') {
-			workBuf[workBufIdx] = paths[index];
-			index++;
-			workBufIdx++;
-		}
-		index++;
-		workBuf[workBufIdx] = '\0';
-
-		int status = saveLocalVideoA(workBuf);
-		if (status != VENCE_OK) {
-			std::wstring message = L"{\"event\": \"error\", \"errCode\": " + std::to_wstring(status) + L"}";
-			this->api->postMessageJSON(message.c_str());
-		}
-
-		workBufIdx = 0;
+	// file_extension: string;
+	if(uuv->file_extension != NULL){
+		jsonStr += L", \"file_extension\": \"";
+		jsonStr += uuv->file_extension;
+		jsonStr += L"\"";
 	}
-}
 
-void VenceLoader::handleReadyPreload(){
-	int status = this->preloadSavedVideos();
-	if(status != VENCE_OK){
-		std::wstring message = L"{\"event\": \"error\", \"errCode\": " + std::to_wstring(status) + L"}";
-		this->api->postMessageJSON(message.c_str());
+	// file_size_bytes: number;
+	if(uuv->file_size_bytes != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"file_size_bytes\": ";
+		jsonStr += std::to_wstring(uuv->file_size_bytes);
 	}
+
+	// has_preview: boolean;
+	if(uuv->has_preview != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"has_preview\": ";
+		jsonStr += uuv->has_preview == TRUE ? L"true" : L"false";
+	}
+
+	// has_meta: boolean;
+	if(uuv->has_meta != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"has_meta\": ";
+		jsonStr += uuv->has_meta == TRUE ? L"true" : L"false";
+	}
+
+	// duration_ms: number;
+	if(uuv->duration_ms != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"duration_ms\": ";
+		jsonStr += std::to_wstring(uuv->duration_ms);
+	}
+
+	// state: VideoStates;
+	if(uuv->state != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"state\": ";
+		jsonStr += std::to_wstring(uuv->state);
+	}
+
+	// error: boolean;
+	if(uuv->error != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"error\": ";
+		jsonStr += uuv->error == TRUE ? L"true" : L"false";
+	}
+
+	// error_type: number;
+	if(uuv->error_type != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"error_type\": ";
+		jsonStr += std::to_wstring(uuv->error_type);
+	}
+
+	// codec: number;
+	if(uuv->codec != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"codec\": ";
+		jsonStr += std::to_wstring(uuv->codec);
+	}
+
+	// recode_recommended: boolean;
+	if(uuv->recode_recommended != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"recode_recommended\": ";
+		jsonStr += uuv->recode_recommended == TRUE ? L"true" : L"false";
+	}
+
+	// is_encrypted: boolean;
+	if(uuv->is_encrypted != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"is_encrypted\": ";
+		jsonStr += uuv->is_encrypted == TRUE ? L"true" : L"false";
+	}
+
+	// updated_at: number;
+	if(uuv->updated_at != UPDATE_UPLOAD_VIDEO_EMPTY_VALUE){
+		jsonStr += L", \"updated_at\": ";
+		jsonStr += std::to_wstring(uuv->updated_at);
+	}
+
+	jsonStr += L"}}";
+
+	this->api->postMessageJSON(jsonStr.c_str());
+}
+void VenceLoader::orderUpdateUploadVideoFileInfo(SetVideoFileInfo* svfi){
+	UpdateUploadVideo uuv{};
+	uuv.id = svfi->id;
+	uuv.name = svfi->name;
+	uuv.file_extension = svfi->fileExtension;
+	this->orderUpdateUploadVideoData(&uuv);
 }
 
-bool VenceLoader::isFile(WCHAR* path){
-	HANDLE hFile = CreateFileW(
-		path,
-		GENERIC_READ,
-		FILE_SHARE_READ,
-		NULL,
-		OPEN_EXISTING,
-		FILE_ATTRIBUTE_NORMAL,
-		NULL
-	);
+void VenceLoader::parseYtDlpLine(char outBuf[], DWORD* offset, std::string& line, std::string& error, std::string& fileName, bool* parsed, ParseResult* pr) {
+    *parsed = false;
+    DWORD limit = *offset;
+
+    DWORD nlIdx = limit;
+    for (DWORD i = 0; i < limit; i++) {
+        if (outBuf[i] == '\n') {
+            nlIdx = i;
+            break;
+        }
+    }
+
+    if (nlIdx == limit) {
+        return;
+    }
+
+    DWORD lineLen = nlIdx;
+    if (lineLen > 0 && outBuf[lineLen - 1] == '\r') {
+        lineLen--;
+    }
+
+    if (lineLen > 0) {
+        rapidjson::Document d;
+        d.Parse(outBuf, lineLen);
+
+        if (d.HasParseError() || !d.IsObject()) {
+            error.assign(outBuf, lineLen);
+            *parsed = false;
+        }
+        else {
+            *parsed = true;
+
+            if (d.HasMember("status") && d["status"].IsString()) {
+			    const char* st = d["status"].GetString();
+			    if (strcmp(st, "finished") == 0) {
+			        if (d.HasMember("filename") && d["filename"].IsString()) {
+			            fileName.assign(d["filename"].GetString(), d["filename"].GetStringLength());
+			        }
+			        lastPercents = -1;
+			    }
+			    else if (strcmp(st, "done") == 0) {
+			        if (d.HasMember("filepath") && d["filepath"].IsString()) {
+			            fileName.assign(d["filepath"].GetString(), d["filepath"].GetStringLength());
+			        }
+			    }
+			}
+
+            if (d.HasMember("total_bytes") && d["total_bytes"].IsNumber()) {
+                pr->bTotal = (INT64)(d["total_bytes"].GetDouble());
+            }
+            else if (d.HasMember("total_bytes_estimate") && d["total_bytes_estimate"].IsNumber()) {
+                pr->bTotal = (INT64)(d["total_bytes_estimate"].GetDouble());
+            }
+
+            if (d.HasMember("downloaded_bytes") && d["downloaded_bytes"].IsNumber()) {
+                pr->bDownloaded = (INT64)(d["downloaded_bytes"].GetDouble());
+            }
+
+            if (d.HasMember("speed") && d["speed"].IsNumber()) {
+                pr->bsSpeed = (INT64)(d["speed"].GetDouble());
+            }
+        }
+    }
+
+    DWORD nextStart = nlIdx + 1;
+    DWORD remaining = limit - nextStart;
+
+    if (remaining > 0) {
+        memmove(outBuf, outBuf + nextStart, remaining);
+    }
+    outBuf[remaining] = '\0';
+    *offset = remaining;
+}
+void VenceLoader::onVideoDownloadProgress(ParseResult* pr, INT64 videoId){
+	INT64 percents;
+	if(pr->bTotal != 0){
+		percents = (INT64)pr->bDownloaded*100/pr->bTotal;
+	}
+	else{
+		percents = 0;
+	}
+	if(percents == lastPercents){return;}
+
+	lastPercents = percents;
+	std::wstring out;
+	out.reserve(256);
+
+	out += L"{\"event\": \"updateLoadingStatus\", \"status\": [";
+	out += std::to_wstring(videoId);
+	out += L",";
+	out += std::to_wstring(percents);
+	out += L"]}";
+
+	this->api->postMessageJSON(out.c_str());
+	return;
+}
+ReturnCodes VenceLoader::updateVideoFileInfo(LoadVideo* lv, SetVideoFileInfo* svfi){
+	int lastSlashIndex = -1;
+	int lastDotIndex = -1;
+
+	int pathLen = (int)wcslen(lv->absolutePath);
+
+	const WCHAR* path = lv->absolutePath;
 	
-	DWORD attr = GetFileAttributesW(path);
-	bool exists = (attr != INVALID_FILE_ATTRIBUTES);
-	bool isDir  = exists && (attr & FILE_ATTRIBUTE_DIRECTORY);
-	bool isFile = exists && !isDir;
-
-	if(hFile != INVALID_HANDLE_VALUE){
-		CloseHandle(hFile);
-		return exists&&isFile;
+	for(int i = pathLen-1; i >= 0; i--){
+		if((path[i] == L'\\' || path[i] == L'/')){
+			lastSlashIndex = i;
+			break;
+		}
+		if(path[i] == L'.' && lastDotIndex == -1){
+			lastDotIndex = i;
+			continue;
+		}
 	}
-	return false;
+
+	if(
+		lastSlashIndex > lastDotIndex ||
+		lastSlashIndex == -1 || lastDotIndex == -1
+	){
+		return VENCE_FILE_NAME_NOT_VALID;
+	}
+	
+	
+	int fileNameLen = pathLen - lastSlashIndex - 1;
+	int extLen = pathLen - lastDotIndex - 1;
+	
+	if(
+		fileNameLen == 0 || fileNameLen > MAX_FILE_NAME_CHARS ||
+		extLen == 0 || extLen > MAX_FILE_EXTENSION_CHARS
+	){
+		return VENCE_FILE_NAME_NOT_VALID;
+	}
+	
+	svfi->id = lv->id;
+
+	memcpy(svfi->name, path+lastSlashIndex+1, fileNameLen*sizeof(WCHAR));
+	svfi->name[fileNameLen] = L'\0';
+
+	memcpy(svfi->fileExtension, path+lastDotIndex+1, extLen*sizeof(WCHAR));
+	svfi->fileExtension[extLen] = L'\0';
+
+	int dbStatus = this->db->setVideoFileInfo(svfi);
+	if(dbStatus != DB_OK){
+		return mapDBCodes(dbStatus);
+	}
+
+	return VENCE_OK;
 }
 
 bool VenceLoader::getSaveHandle(HANDLE *saveHFile, std::wstring path) {
@@ -133,135 +330,229 @@ int VenceLoader::getPercents(INT64 bFileSize, INT64 bProcessed) {
 		return 100;
 	return (int)(bProcessed * 100 / bFileSize);
 }
-
-ReturnCodes VenceLoader::saveLocalVideoW(WCHAR* path){
-	PreloadVideo* pv = (PreloadVideo*)malloc(sizeof(PreloadVideo));
-	if(pv == NULL){
-		return VENCE_NO_MEMORY;
+ReturnCodes VenceLoader::updateVideoState(UpdateVideoState* uvs){
+	int dbStatus = this->db->updateVideoState(uvs->id, uvs->state, uvs->error, uvs->error_type);
+	if(dbStatus != DB_OK){
+		return mapDBCodes(dbStatus);
 	}
-
-	int lastDotIndex = -1;
-	int lastSlashIndex = -1;
-	int index = 0;
-	while(path[index] != L'\0'){
-		if(path[index] == L'.'){
-			lastDotIndex = index;
-		}
-		if(path[index] == '/' || path[index] == '\\'){
-			lastSlashIndex = index;
-		}
-		index++;
-	}
-	if(lastDotIndex == -1 || (index-lastDotIndex == 1)){
-		free(pv);
-		return VENCE_FILE_EXTENSION_NOT_FOUND;
-	}
-	if(lastSlashIndex == -1 || index - lastSlashIndex < 3){
-		free(pv);
-		return VENCE_FILE_NAME_NOT_VALID;
-	}
-	if(lastSlashIndex > lastDotIndex){
-		free(pv);
-		return VENCE_FILE_NOT_VALID;
-	}
-	
-	int extLen = index-lastDotIndex-1;
-
-	memcpy(pv->fileExtension, path+lastDotIndex+1, (min(extLen, MAX_FILE_EXTENSION_CHARS))*sizeof(WCHAR));
-	pv->fileExtension[min(extLen, MAX_FILE_EXTENSION_CHARS)] = '\0';
-
-	int fileNameLen = index-lastSlashIndex-1;
-
-	memcpy(pv->name, path+lastSlashIndex+1, (min(fileNameLen, MAX_FILE_NAME_CHARS))*sizeof(WCHAR));
-	pv->name[min(fileNameLen, MAX_FILE_NAME_CHARS)] = '\0';
-
-	pv->origin_type = ORIGIN_FILE;
-	pv->origin = path;
-	pv->state = VIDEO_PRELOADING_STATE;
-
-	int status = this->db->preloadVideo(pv);
-	
-	if(pv){free(pv);}
-	return mapDBCodes(status);
-}
-ReturnCodes VenceLoader::saveLocalVideoA(char* path){
-	WCHAR* wPath = (WCHAR*)malloc(MAX_NT_PATH*sizeof(WCHAR));
-	if(wPath == NULL){return VENCE_NO_MEMORY;}
-
-	if(MultiByteToWideChar(CP_ACP, 0, path, -1, wPath, MAX_NT_PATH) == 0){
-		goto exit_fail;
-	}
-	if(this->isFile(wPath)){
-		goto exit_success;
-	}
-	if(MultiByteToWideChar(CP_UTF8, 0, path, -1, wPath, MAX_NT_PATH) == 0){
-		goto exit_fail;
-	}
-	if(this->isFile(wPath)){
-		goto exit_success;
-	}
-	
-	exit_fail: {
-		free(wPath);
-		return VENCE_BAD_INPUT;
-	}
-	exit_success: {
-		ReturnCodes status = saveLocalVideoW(wPath);
-		free(wPath);
-		return status;
-	}
-}
-
-ReturnCodes VenceLoader::preloadSavedVideos(){
-	INT64 cVideos = 0;
-	LoadVideo* lvb = NULL;
-	
-	int status = this->db->getVideosToPreload(&cVideos, &lvb);
-	if(status != DB_OK){
-		if(cVideos != 0){
-			for(INT64 i = 0; i < cVideos; i++){
-				if(lvb[i].origin){free(lvb[i].origin);}
-			}
-			if(lvb){free(lvb);}
-		}
-		return mapDBCodes(status);
-	}
-
-	for(INT64 i = 0; i < cVideos; i++){
-		if(lvb[i].origin_type == ORIGIN_FILE){
-			status = this->preloadLocalVideo(&(lvb[i]));
-			if (status != VENCE_OK) {
-				int dbstatus = this->db->updateVideoState(lvb[i].id, VIDEO_PRELOAD_STATE_FAIL, 1, VENCE_UNKNOWN_ORIGIN);
-				if (dbstatus != DB_OK) {
-					this->api->sendVenceCode(mapDBCodes(dbstatus));
-				}
-				this->api->sendVenceCode(status);
-				this->updateVideoState(lvb[i].id, VIDEO_PRELOAD_STATE_FAIL, 1, mapDBCodes(status));
-				continue;
-			}
-		}
-		else if(lvb[i].origin_type == ORIGIN_URL){
-			status = this->preloadURLVideo(&(lvb[i]));
-		}
-		else{
-			int dbstatus = this->db->updateVideoState(lvb[i].id, VIDEO_PRELOAD_STATE_FAIL, 1, VENCE_UNKNOWN_ORIGIN);
-			if(dbstatus != DB_OK){
-				this->api->sendVenceCode(mapDBCodes(dbstatus));
-			}
-			this->api->sendVenceCode(VENCE_UNKNOWN_ORIGIN);
-			this->updateVideoState(lvb[i].id, VIDEO_PRELOAD_STATE_FAIL, 1, VENCE_UNKNOWN_ORIGIN);
-		}
-		if(lvb[i].origin){free(lvb[i].origin);}
-		this->updateVideoState(lvb[i].id, VIDEO_PREVIEW_LOAD_PENDING, 0, VENCE_OK);
-	}
-
-	free(lvb);
+	this->orderUpdateVideoState(uvs);
 	return VENCE_OK;
 }
-		
-ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
+ReturnCodes VenceLoader::deleteVideoUpload(INT64 videoId){
+	int dbStatus = this->db->deleteVideoById(videoId);
+	std::wstring message = L"{ \"event\": \"orderDeleteUploadTask\", \"videoId\": ";
+	message += std::to_wstring(videoId);
+	message += L"}";
+	this->api->postMessageJSON(message.c_str());
+	return mapDBCodes(dbStatus);
+}
+
+//Задачи
+void VenceLoader::downloadVideo(DownloadVideo* dv, LoaderSettings* ls){
+	int maxVideoResolution = ls->maxVideoHeight;
+
+	UpdateVideoState uvs;
+	uvs.id = dv->id;
+	uvs.error = 0;
+	uvs.error_type = VIDEO_EMPTY_ERROR;
+	uvs.state = VIDEO_DOWNLOADING;
+
+	ReturnCodes rc = this->updateVideoState(&uvs);
+	if(rc != VENCE_OK){
+		this->api->sendVenceCode(rc);
+		free(dv->url);
+		return;
+	}
+
+	Integrations integrations;
+	this->api->fillIntegrations(&integrations);
+
+	bool ffmpegInstalled = integrations.ffmpeg_state == INTEGRATION_INSTALLED;
+
+	std::wstring resFilter = (maxVideoResolution > 0) ? L"[min_side<=" + std::to_wstring(maxVideoResolution) + L"]" : L"";
+
+	std::wstring args = L"--quiet --progress --no-warnings --no-colors --newline --force-overwrites "
+						L"--no-simulate "
+						L"--print after_move:{\\\"status\\\":\\\"done\\\",\\\"filepath\\\":%(filepath)j} "
+						L"--progress-template %(progress.{status,downloaded_bytes,total_bytes,total_bytes_estimate,speed,eta,filename})j ";
+
+	if (ffmpegInstalled) {
+		args += L"-f bv*" + resFilter + L"+ba/b" + resFilter +
+				L"/bv*+ba/b "
+				L"-S res,vcodec:h264:vp9,acodec:aac "
+				L"--merge-output-format mp4 "
+				L"--ffmpeg-location \"" +
+				cwd + L"integrations\\ffmpeg\"";
+	} else {
+		args += L"-f b" + resFilter +
+				L"/b "
+				L"-S res,ext:mp4:webm,vcodec:h264:vp9";
+	}
+	char outBuf[4096];
+	// создать трубы
+	SECURITY_ATTRIBUTES sa{};
+	sa.nLength = sizeof(SECURITY_ATTRIBUTES);
+	sa.bInheritHandle = TRUE;
+	sa.lpSecurityDescriptor = NULL;
+	HANDLE hStdOutRead = INVALID_HANDLE_VALUE;
+	HANDLE hStdOutWrite = INVALID_HANDLE_VALUE;
+	if (!CreatePipe(&hStdOutRead, &hStdOutWrite, &sa, 0)) {
+		DWORD errCode = GetLastError();
+		ReturnCodes rc = mapGetLastError();
+		std::wstring out = L"create pipe error, errCode: ";
+		out += std::to_wstring(errCode);
+		OutputDebugStringW(out.c_str());
+		this->api->sendVenceCode(rc);
+		free(dv->url);
+		return;
+	}
+	// создать процесс
+	STARTUPINFOW si{};
+	si.cb = sizeof(si);
+	si.dwFlags = STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+	si.wShowWindow = SW_HIDE;
+	si.hStdOutput = hStdOutWrite;
+	si.hStdError = hStdOutWrite;
+	si.hStdInput = NULL;
+	PROCESS_INFORMATION pi{};
+
+	std::wstring o = cwd;
+	o += L"tmp";
+
+	std::wstring commandLine = L"\"";
+	commandLine += cwd;
+	commandLine += L"integrations\\ytdlp\\ytdlp.exe\" ";
+	commandLine += args;
+	commandLine += L" -P \"";
+	commandLine += o;
+	commandLine += L"\" \"";
+	commandLine += dv->url;
+	commandLine += L"\"";
+	SetHandleInformation(hStdOutRead, HANDLE_FLAG_INHERIT, 0);
+	BOOL ok = CreateProcessW(
+		NULL,
+		commandLine.data(),
+		NULL,
+		NULL,
+		TRUE,
+		CREATE_NO_WINDOW,
+		NULL,
+		NULL,
+		&si,
+		&pi
+	);
+	CloseHandle(hStdOutWrite);
+	if(!ok){
+		ReturnCodes rc = mapGetLastError();
+		CloseHandle(hStdOutRead);
+		free(dv->url);
+		this->api->sendVenceCode(rc);
+		return;
+	}
+	DWORD bRead = 0;
+	DWORD offset = 0;
+	DWORD newOffset = 0;
+	std::string line;
+	line.reserve(1024);
+	std::string error;
+	error.reserve(1024);
+	std::string fileName;
+	fileName.reserve(512);
+	
+	ParseResult pr;
+	while(ReadFile(hStdOutRead, outBuf + offset, sizeof(outBuf) - offset, &bRead, NULL) && bRead > 0){
+		offset += bRead;
+		newOffset = offset;
+		do{
+			bool parsed = false;
+			parseYtDlpLine(outBuf, &newOffset, line, error, fileName, &parsed, &pr);
+			if(offset == newOffset){break;}
+			offset = newOffset;
+			
+			if(parsed){
+				onVideoDownloadProgress(&pr, dv->id);
+			}
+		}while(true);
+	}
+	WaitForSingleObject(pi.hProcess, INFINITE);
+	DWORD exitCode = 0;
+	GetExitCodeProcess(pi.hProcess, &exitCode);
+	if(exitCode != 0){
+		uvs.error = 1;
+		uvs.error_type = VENCE_UNKNOWN;
+		uvs.state = VIDEO_DOWNLOAD_ERROR;
+		MessageBoxA(NULL, error.c_str(), "ytdlp error", MB_OK | MB_ICONERROR);
+	}
+	else{
+		uvs.error = 0;
+		uvs.error_type = VIDEO_EMPTY_ERROR;
+		uvs.state = VIDEO_PRELOAD_PENDING;
+	}
+	rc = this->updateVideoState(&uvs);
+	
+	if(rc != VENCE_OK){
+		this->api->sendVenceCode(rc);
+	}
+
+	CloseHandle(pi.hProcess);
+	CloseHandle(pi.hThread);
+	CloseHandle(hStdOutRead);
+	free(dv->url);
+
+	//Пока файлы при ошибке остаются висеть
+
+	if(!fileName.empty()){
+		WCHAR* wFileName;
+		std::wstring b;
+		if(fileName.length() < 4096){
+			wFileName = (WCHAR*)_alloca((fileName.length()+1)*sizeof(WCHAR));
+		}
+		else{
+			b.resize(fileName.length()+1);
+			wFileName = b.data();
+		}
+
+		MultiByteToWideChar(CP_UTF8, 0, fileName.c_str(), (fileName.length()+1), wFileName, (fileName.length()+1));
+
+		int dbStatus = this->db->setVideoPath(dv->id, wFileName);
+		if(dbStatus != DB_OK){
+			rc = mapDBCodes(dbStatus);
+			DeleteFileW(wFileName);
+			this->api->sendVenceCode(rc);
+			this->deleteVideoUpload(dv->id);
+		}
+	}
+}
+void VenceLoader::loadVideo(LoadVideo* lv, LoaderSettings* ls){
+	UpdateVideoState uvs;
+
+	uvs.id = lv->id;
+	uvs.error = 0;
+	uvs.error_type = VIDEO_EMPTY_ERROR;
+	uvs.state = VIDEO_PRELOADING_STATE;
+
+	ReturnCodes rc = this->updateVideoState(&uvs);
+	if(rc != VENCE_OK){
+		this->api->sendVenceCode(rc);
+		return;
+	}
+
+	SetVideoFileInfo svfi;
+
+	rc = this->updateVideoFileInfo(lv, &svfi);
+	if(rc != VENCE_OK){
+		this->api->sendVenceCode(rc);
+		uvs.error = 1;
+		uvs.error_type = rc;
+		uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+		this->updateVideoState(&uvs);
+		return;
+	}
+
+	this->orderUpdateUploadVideoFileInfo(&svfi);
+
 	HANDLE hFile = CreateFileW(
-		lv->origin,
+		lv->absolutePath,
 		GENERIC_READ,
 		FILE_SHARE_READ | FILE_SHARE_DELETE,
 		NULL,
@@ -270,25 +561,40 @@ ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
 		NULL
 	);
 	if(hFile == INVALID_HANDLE_VALUE){
-		return VENCE_FILE_NOT_ACCESSIBLE;
+		this->api->sendVenceCode(VENCE_FILE_NOT_ACCESSIBLE);
+		uvs.error = 1;
+		uvs.error_type = VENCE_FILE_NOT_ACCESSIBLE;
+		uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+		this->updateVideoState(&uvs);
+		return;
 	}
 
 	LARGE_INTEGER size;
 	if(!GetFileSizeEx(hFile, &size)){
 		ReturnCodes returnCode = mapGetLastError();
 		CloseHandle(hFile);
-		return returnCode;
+		this->api->sendVenceCode(returnCode);
+		uvs.error = 1;
+		uvs.error_type = returnCode;
+		uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+		this->updateVideoState(&uvs);
+		return;
 	}
 	INT64 bFileSize = size.QuadPart;
 
 	int status = this->db->updateVideoSize(lv->id, bFileSize);
 	if(status != DB_OK){
 		CloseHandle(hFile);
-		return mapDBCodes(status);
+		this->api->sendVenceCode(mapDBCodes(status));
+		uvs.error = 1;
+		uvs.error_type = mapDBCodes(status);
+		uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+		this->updateVideoState(&uvs);
+		return;
 	}
 
 	std::wstring absoluteSaveDir = cwd;
-	absoluteSaveDir += L"/videos/";
+	absoluteSaveDir += L"videos\\";
 	std::wstring absoluteSavePath = absoluteSaveDir + std::to_wstring(lv->id);
 	absoluteSavePath += L".vence";
 
@@ -297,7 +603,7 @@ ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
 	bool tried = false;
 
 	retry:{
-		if(!getSaveHandle(&hSaveFile, absoluteSavePath)){
+		if(!this->getSaveHandle(&hSaveFile, absoluteSavePath)){
 			err = GetLastError();
 			if(err == ERROR_PATH_NOT_FOUND ){
 				if(!CreateDirectoryW(absoluteSaveDir.c_str(), NULL)){
@@ -320,7 +626,13 @@ ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
 	done:{
 		if(hSaveFile == INVALID_HANDLE_VALUE){
 			CloseHandle(hFile);
-			return mapGetLastError();
+			ReturnCodes rc = mapGetLastError();
+			this->api->sendVenceCode(rc);
+			uvs.error = 1;
+			uvs.error_type = rc;
+			uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+			this->updateVideoState(&uvs);
+			return;
 		}
 	}
 
@@ -332,7 +644,12 @@ ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
 		if(buf == NULL){
 			CloseHandle(hFile);
 			CloseHandle(hSaveFile);
-			return VENCE_NO_MEMORY;
+			this->api->sendVenceCode(VENCE_NO_MEMORY);
+			uvs.error = 1;
+			uvs.error_type = VENCE_NO_MEMORY;
+			uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+			this->updateVideoState(&uvs);
+			return;
 		}
 	}
 
@@ -370,7 +687,7 @@ ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
 
 		totalWritten += read;
 
-		if (track_upload) {
+		if (this->track_upload) {
 			int percents = this->getPercents(bFileSize, totalWritten);
 			if (percents != lastpercents) {
 				lastpercents = percents;
@@ -379,43 +696,328 @@ ReturnCodes VenceLoader::preloadLocalVideo(LoadVideo* lv){
 		}
 	}
 
+	free(buf);
+
 	if(totalWritten == 0){
 		CloseHandle(hFile);
 		CloseHandle(hSaveFile);
-		free(buf);
-		int dbstatus = this->db->updateVideoState(lv->id, VIDEO_PRELOAD_STATE_FAIL, 1, VENCE_FILE_EMPTY);
-		if(dbstatus != DB_OK){
-			CloseHandle(hFile);
-			CloseHandle(hSaveFile);
-			return mapDBCodes(dbstatus);
+
+		uvs.error = 1;
+		uvs.error_type = VENCE_FILE_EMPTY;
+		uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+
+		rc = this->updateVideoState(&uvs);
+		if(rc != VENCE_OK){
+			this->api->sendVenceCode(rc);
+			return;
 		}
-		return VENCE_FILE_EMPTY;
+		this->api->sendVenceCode(VENCE_FILE_EMPTY);
+		return;
 	}
 
 	if(!writeOK || !readOK){
 		CloseHandle(hFile);
 		CloseHandle(hSaveFile);
-		free(buf);
-		int dbstatus = this->db->updateVideoState(lv->id, VIDEO_PRELOAD_STATE_FAIL, 1, VENCE_COULDNT_COPY_FILE);
-		if(dbstatus != DB_OK){
-			CloseHandle(hFile);
-			CloseHandle(hSaveFile);
-			return mapDBCodes(dbstatus);
+
+		uvs.error = 1;
+		uvs.error_type = VENCE_COULDNT_COPY_FILE;
+		uvs.state = VIDEO_PRELOAD_STATE_FAIL;
+
+		rc = this->updateVideoState(&uvs);
+		if(rc != VENCE_OK){
+			this->api->sendVenceCode(rc);
+			return;
 		}
-		return VENCE_COULDNT_COPY_FILE;
+		this->api->sendVenceCode(VENCE_COULDNT_COPY_FILE);
+		return;
 	}
 
-	int dbstatus = this->db->updateVideoState(lv->id, VIDEO_PREVIEW_LOAD_PENDING, NULL, NULL);
-	if (dbstatus != DB_OK) {
+	uvs.error = 0;
+	uvs.error_type = VIDEO_EMPTY_ERROR;
+	uvs.state = VIDEO_PREVIEW_LOAD_PENDING;
+
+	rc = this->updateVideoState(&uvs);
+	if (rc != VENCE_OK) {
 		CloseHandle(hFile);
 		CloseHandle(hSaveFile);
-		return mapDBCodes(dbstatus);
+		this->api->sendVenceCode(rc);
+		return;
 	}
+
 	CloseHandle(hFile);
 	CloseHandle(hSaveFile);
-	free(buf);
+	return;
+}
+
+void VenceLoader::workerProc(){
+	std::wstring out;
+	while(true){
+		download: {
+			OutputDebugStringW(L"enter download block");
+			DownloadVideo dv;
+
+			int dbStatus = this->db->getVideoToDownload(&dv);
+			if(dbStatus != DB_OK){
+				if(dbStatus == DB_NOT_FOUND){
+					OutputDebugStringW(L"skipping download DB_NOT_FOUND");
+					goto load;
+				}
+				else{
+					out = L"error download block line: " + std::to_wstring(__LINE__);
+					out += L", dbStatus: " + std::to_wstring(dbStatus);
+					OutputDebugStringW(out.c_str());
+					this->api->sendVenceCode(mapDBCodes(dbStatus));
+					break;
+				}
+			}
+
+			LoaderSettings ls;
+			dbStatus = this->db->getLoaderSettings(&ls);
+			if(dbStatus != DB_OK){
+				out = L"error download block line: " + std::to_wstring(__LINE__);
+				out += L", dbStatus: " + std::to_wstring(dbStatus);
+				OutputDebugStringW(out.c_str());
+				this->api->sendVenceCode(mapDBCodes(dbStatus));
+				break;
+			}
+			this->downloadVideo(&dv, &ls);
+			continue;
+		}
+		load: {
+			LoadVideo lv;
+
+			int dbStatus = this->db->getVideoToLoad(&lv);
+			if(dbStatus != DB_OK){
+				if(dbStatus == DB_NOT_FOUND){
+					OutputDebugStringW(L"skipping load DB_NOT_FOUND");
+					goto check;
+				}
+				else{
+					out = L"error load block line: " + std::to_wstring(__LINE__);
+					out += L", dbStatus: " + std::to_wstring(dbStatus);
+					OutputDebugStringW(out.c_str());
+					this->api->sendVenceCode(mapDBCodes(dbStatus));
+					break;
+				}
+			}
+
+			LoaderSettings ls;
+			dbStatus = this->db->getLoaderSettings(&ls);
+			if(dbStatus != DB_OK){
+				out = L"error load block line: " + std::to_wstring(__LINE__);
+				out += L", dbStatus: " + std::to_wstring(dbStatus);
+				OutputDebugStringW(out.c_str());
+				this->api->sendVenceCode(mapDBCodes(dbStatus));
+				if(lv.absolutePath){free(lv.absolutePath);}
+				break;
+			}
+			this->loadVideo(&lv, &ls);
+			free(lv.absolutePath);
+			continue;
+		}
+		check: {
+			this->busy.store(false);
+
+			bool hasPendingTask = false;
+			int dbStatus = this->db->hasPendingTask(&hasPendingTask);
+
+			if(dbStatus != DB_OK){
+				out = L"error check block line: " + std::to_wstring(__LINE__);
+				out += L", dbStatus: " + std::to_wstring(dbStatus);
+				OutputDebugStringW(out.c_str());
+				this->api->sendVenceCode(mapDBCodes(dbStatus));
+				break;
+			}
+
+			if(hasPendingTask){
+				if(this->busy.exchange(true) == false){
+					continue;
+				}
+			}
+
+			return;
+		}
+		exit: {
+			break;
+		}
+	}
+	this->busy.store(false);
+}
+
+void VenceLoader::startWorker(){
+	if(this->busy.exchange(true) == false){
+		std::thread(
+			[this](){
+				this->workerProc();
+			}
+		).detach();
+	}
+	return;
+}
+
+//public
+void VenceLoader::handleFilesDropW(const WCHAR* paths){
+	WCHAR workBuf[MAX_NT_PATH];
+	int workBufIdx = 0;
+
+	TaskData td;
+	td.absolutePath;
+
+	int index = 0;
+	while (paths[index] != L'\0') {
+		while (workBufIdx < MAX_NT_PATH - 1 && paths[index] != L'\0') {
+			workBuf[workBufIdx] = paths[index];
+			index++;
+			workBufIdx++;
+		}
+		index++;
+		workBuf[workBufIdx] = L'\0';
+
+		td.absolutePath = workBuf;
+		td.originType = ORIGIN_FILE;
+		td.state = VIDEO_PRELOAD_PENDING;
+		td.url = NULL;
+		td.videoId = -1;
+
+		ReturnCodes rc = this->saveTask(&td);
+		if (rc != VENCE_OK) {
+			this->api->sendVenceCode(rc);
+			return;
+		}
+
+		workBufIdx = 0;
+	}
+
+	this->startWorker();
+}
+void VenceLoader::handleFilesDropA(const char* paths){
+	if (!paths || *paths == '\0') {
+		return;
+	}
+
+	size_t totalBytes = 0;
+	while (paths[totalBytes] != '\0') {
+		totalBytes += strlen(paths + totalBytes) + 1;
+	}
+	totalBytes += 1;
+
+	int wideLen = MultiByteToWideChar(CP_ACP, 0, paths, (int)(totalBytes), nullptr, 0);
+	if (wideLen <= 0) {
+		return;
+	}
+
+	WCHAR* wPaths = (WCHAR*)malloc(wideLen*sizeof(WCHAR));
+	if(wPaths == NULL){
+		this->api->sendVenceCode(VENCE_NO_MEMORY);
+		return;
+	}
+
+	MultiByteToWideChar(CP_ACP, 0, paths, (int)(totalBytes), wPaths, wideLen);
+
+	this->handleFilesDropW(wPaths);
+	free(wPaths);
+	return;
+}
+ReturnCodes VenceLoader::handleInputURLs(BSTR urls, UINT urlsLen){
+	if(urls == NULL || urlsLen == 0){return VENCE_BAD_INPUT;}
+	
+	TaskData td;
+	td.originType = ORIGIN_URL;
+	td.state = VIDEO_DOWNLOAD_PENDING;
+	td.absolutePath = NULL;
+	td.videoId = -1;
+
+	UINT index = 0;
+	UINT start;
+
+	while(index < urlsLen && urls[index] != L'\n'){
+		start = index;
+		while(index < urlsLen && urls[index] != L'\n'){
+			index++;
+		}
+		if(index == urlsLen || urls[index] != L'\n'){
+			std::wstring out = L"index == urlsLen || urls[index] != L'\\n'";
+			OutputDebugStringW(out.c_str());
+			return VENCE_BAD_INPUT;
+		}
+		
+		urls[index] = L'\0';
+		td.url = (WCHAR*)(urls+start);
+
+		ReturnCodes rc = this->saveTask(&td);
+		if(rc != VENCE_OK){
+			std::wstring out = L"rc from saveTask != VENCE_OK";
+			OutputDebugStringW(out.c_str());
+			return rc;
+		}
+
+		index++;
+	}
+	
+	this->startWorker();
 	return VENCE_OK;
 }
-ReturnCodes VenceLoader::preloadURLVideo(LoadVideo* lv){
+ReturnCodes VenceLoader::handleInputPaths(BSTR paths, UINT pathsLen){
+	if(paths == NULL || pathsLen == 0){return VENCE_BAD_INPUT;}
+	
+	TaskData td;
+	td.originType = ORIGIN_FILE;
+	td.state = VIDEO_PRELOAD_PENDING;
+	td.url = NULL;
+	td.videoId = -1;
+
+	UINT index = 0;
+	UINT bufIndex = 0;
+	WCHAR workBuf[MAX_NT_PATH];
+	while(index < pathsLen && paths[index] != L'\n'){
+		while(bufIndex < MAX_NT_PATH && index < pathsLen && paths[index] != L'\n'){
+			workBuf[bufIndex] = paths[index];
+			index++;
+			bufIndex++;
+		}
+		index++;
+		if(bufIndex == MAX_NT_PATH || bufIndex == 0){
+			bufIndex = 0;
+			return VENCE_BAD_INPUT;
+		}
+		workBuf[bufIndex] = L'\0';
+		td.absolutePath = workBuf;
+
+		ReturnCodes rc = saveTask(&td);
+		if(rc != VENCE_OK){
+			return rc;
+		}
+		bufIndex = 0;
+	}
+	
+	this->startWorker();
 	return VENCE_OK;
 }
+
+ReturnCodes VenceLoader::saveTask(TaskData* td){
+	INT64 updatedAt;
+	int dbStatus = this->db->saveVideoTask(td, &updatedAt);
+
+	std::wstring out = L"dbStatus: " + std::to_wstring(dbStatus);
+	OutputDebugStringW(out.c_str());
+
+	ReturnCodes rc = mapDBCodes(dbStatus);
+
+	out = L"vence code: " + std::to_wstring(rc);
+	OutputDebugStringW(out.c_str());
+
+	if(dbStatus == DB_OK){
+		this->orderPushNewUploadTask(td, updatedAt);
+	}
+	return mapDBCodes(dbStatus);
+}
+
+void VenceLoader::setTrackUpload(bool track){
+	this->track_upload = track;
+}
+
+VenceLoader::VenceLoader(VenceDB* db, VenceAPI* api){
+	this->db = db;
+	this->api = api;
+}
+VenceLoader::~VenceLoader(){}

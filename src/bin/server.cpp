@@ -156,116 +156,6 @@ ReturnCodes cEscJson(char* str, char** dest, int* bStr){ //dest должен б�
 	*bStr = bufIdx;
 	return VENCE_OK;
 }
-ReturnCodes fillIntegrations(Integrations* integrationsInfo){
-
-	integrationsInfo->ffmpeg_state = INTEGRATION_NOT_INSTALLED;
-	integrationsInfo->ytdlp_state = INTEGRATION_NOT_INSTALLED;
-	integrationsInfo->whisper_state = INTEGRATION_NOT_INSTALLED;
-	integrationsInfo->ffmpeg_version[0] = '\0';
-	integrationsInfo->ytdlp_version[0] = '\0';
-	integrationsInfo->whisper_version[0] = '\0';
-
-	std::wstring path = cwd;
-	path += L"integrations";
-
-	if(!dirExists(path)){
-		return VENCE_OK;
-	}
-
-	std::wstring integrationFolderPath;
-	HANDLE hFile = INVALID_HANDLE_VALUE;
-	
-	integrationFolderPath = path + L"\\ffmpeg";
-	if(
-		dirExists(integrationFolderPath) &&
-		fileExists(integrationFolderPath + L"\\ffmpeg.exe") &&
-		fileExists(integrationFolderPath + L"\\ffprobe.exe") &&
-		fileExists(integrationFolderPath + L"\\version")
-	){	
-		OutputDebugStringW(L"exists");
-		integrationFolderPath += L"\\version";
-		hFile = CreateFileW(
-			integrationFolderPath.c_str(),
-			GENERIC_READ,
-			FILE_SHARE_READ,
-			NULL,
-			OPEN_EXISTING,
-			FILE_ATTRIBUTE_NORMAL,
-			NULL
-		);
-
-		if(hFile != INVALID_HANDLE_VALUE){
-			DWORD bRead = 0;
-			if(ReadFile(hFile, integrationsInfo->ffmpeg_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
-				integrationsInfo->ffmpeg_version[bRead] = '\0';
-				integrationsInfo->ffmpeg_state = INTEGRATION_INSTALLED;
-				CloseHandle(hFile);
-				hFile = INVALID_HANDLE_VALUE;
-			}
-		}
-	}
-	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
-
-	integrationFolderPath = path + L"\\ytdlp";
-	if(
-		dirExists(integrationFolderPath) &&
-		fileExists(integrationFolderPath + L"\\ytdlp.exe") &&
-		fileExists(integrationFolderPath + L"\\version")
-	){
-		integrationFolderPath += L"\\version";
-		hFile = CreateFileW(
-			integrationFolderPath.c_str(),
-			GENERIC_READ,
-			FILE_SHARE_READ,
-			NULL,
-			OPEN_EXISTING,
-			FILE_ATTRIBUTE_NORMAL,
-			NULL
-		);
-
-		if(hFile != INVALID_HANDLE_VALUE){
-			DWORD bRead = 0;
-			if(ReadFile(hFile, integrationsInfo->ytdlp_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
-				integrationsInfo->ytdlp_version[bRead] = '\0';
-				integrationsInfo->ytdlp_state = INTEGRATION_INSTALLED;
-				CloseHandle(hFile);
-				hFile = INVALID_HANDLE_VALUE;
-			}
-		}
-	}
-	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
-
-	integrationFolderPath = path + L"\\whisper";
-	if(
-		dirExists(integrationFolderPath) &&
-		fileExists(integrationFolderPath + L"\\whisper-cli.exe") &&
-		fileExists(integrationFolderPath + L"\\version")
-	){
-		integrationFolderPath += L"\\version";
-		hFile = CreateFileW(
-			integrationFolderPath.c_str(),
-			GENERIC_READ,
-			FILE_SHARE_READ,
-			NULL,
-			OPEN_EXISTING,
-			FILE_ATTRIBUTE_NORMAL,
-			NULL
-		);
-
-		if(hFile != INVALID_HANDLE_VALUE){
-			DWORD bRead = 0;
-			if(ReadFile(hFile, integrationsInfo->whisper_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
-				integrationsInfo->whisper_version[bRead] = '\0';
-				integrationsInfo->whisper_state = INTEGRATION_INSTALLED;
-				CloseHandle(hFile);
-				hFile = INVALID_HANDLE_VALUE;
-			}
-		}
-	}
-	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
-	
-	return VENCE_OK;
-}
 
 VenceServer::VenceServer(ServerSettings* serverSettings, VenceDB* db, VenceAPI* api, SettingsController* settingsController){
 	this->workpath = serverSettings->workpath;
@@ -652,6 +542,26 @@ void VenceServer::tagExists(const httplib::Request& req, httplib::Response& res)
 	}
 }
 
+std::string VenceServer::getMimeType(const std::string& ext){
+	std::string lowerExt = ext;
+	for (char& c : lowerExt) {
+		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+	}
+
+	if (lowerExt == "mp4" || lowerExt == "m4v")  return "video/mp4";
+	if (lowerExt == "webm")                      return "video/webm";
+	if (lowerExt == "mkv")                       return "video/x-matroska";
+	if (lowerExt == "mov")                       return "video/quicktime";
+	if (lowerExt == "avi")                       return "video/x-msvideo";
+	if (lowerExt == "wmv")                       return "video/x-ms-wmv";
+	if (lowerExt == "flv")                       return "video/x-flv";
+	if (lowerExt == "ts" || lowerExt == "m2ts")  return "video/mp2t";
+	if (lowerExt == "3gp")                       return "video/3gpp";
+	if (lowerExt == "ogv" || lowerExt == "ogg")  return "video/ogg";
+
+	return "application/octet-stream";
+}
+
 void VenceServer::getUploadingVideos(const httplib::Request& req, httplib::Response& res){
 	Video* videos = NULL;
 	INT64 cVideos = 0;
@@ -885,13 +795,13 @@ void VenceServer::getVideoStream(const httplib::Request& req, httplib::Response&
 
 	CloseHandle(hFile);
 	res.status = retStatusCode;
-	std::string contentType = "video/";
-	contentType += svi->fileExtension;
+	std::string contentType = this->getMimeType(svi->fileExtension);
 	res.set_content((const char*)buf, bRead, contentType);
 	if(retStatusCode == 206){
 		res.headers.erase("Content-Range");
 		res.set_header("Content-Range", "bytes " + std::to_string(bStartIdx) + "-" + std::to_string(bStartIdx + bRead - 1) + "/" + std::to_string(svi->file_size_bytes));
 	}
+	res.set_header("Accept-Ranges", "bytes");
 	OutputDebugStringA(("after set_content: body.size()=" +
     std::to_string(res.body.size()) +
     ", Content-Length=" + res.get_header_value("Content-Length")).c_str());
@@ -1093,7 +1003,8 @@ void VenceServer::getVideoRecord(const httplib::Request& req, httplib::Response&
 	Video* v = NULL;
 	int dbStatus = this->db->getVideoById(iid, &v);
 	if(dbStatus != DB_OK){
-		if(v->origin != NULL){free(v->origin);}
+		if(v->url != NULL){free(v->url);}
+		if(v->absolute_path != NULL){free(v->absolute_path);}
 		if(v != NULL){free(v);}
 		setResFailCode(res, 500, mapDBCodes(dbStatus));
 		return;
@@ -1106,7 +1017,8 @@ void VenceServer::getVideoRecord(const httplib::Request& req, httplib::Response&
 	std::string name = v->name;
 	int status = escJson(name);
 	if(status != VENCE_OK){
-		if(v->origin){free(v->origin);}
+		if(v->url != NULL){free(v->url);}
+		if(v->absolute_path != NULL){free(v->absolute_path);}
 		if(v){free(v);}
 		res.status = 500;
 		setResFailCode(res, 500, VENCE_NO_MEMORY);
@@ -1115,20 +1027,49 @@ void VenceServer::getVideoRecord(const httplib::Request& req, httplib::Response&
 
 	jsonStr += name;
 	jsonStr += "\", \"origin_type\": " + std::to_string(v->origin_type);
-	jsonStr += ", \"origin\": \"";
+	jsonStr += ", \"url\": ";
 
-	std::string origin = v->origin;
-	status = escJson(origin);
+	std::string url = v->url;
+	status = escJson(url);
 	if(status != VENCE_OK){
-		if(v->origin){free(v->origin);}
+		if(v->url){free(v->url);}
+		if(v->absolute_path){free(v->absolute_path);}
 		if(v){free(v);}
 		res.status = 500;
 		setResFailCode(res, 500, VENCE_NO_MEMORY);
 		return;
 	}
-	jsonStr += origin;
+	if(url.empty()){
+		jsonStr += "null";
+	}
+	else{
+		jsonStr += "\"";
+		jsonStr += url;
+		jsonStr += "\"";
+	}
+
+	jsonStr += ", \"absolute_path\": ";
+
+	std::string absolute_path = v->absolute_path;
+	status = escJson(absolute_path);
+	if(status != VENCE_OK){
+		if(v->url){free(v->url);}
+		if(v->absolute_path){free(v->absolute_path);}
+		if(v){free(v);}
+		res.status = 500;
+		setResFailCode(res, 500, VENCE_NO_MEMORY);
+		return;
+	}
+	if(absolute_path.empty()){
+		jsonStr += "null";
+	}
+	else{
+		jsonStr += "\"";
+		jsonStr += absolute_path;
+		jsonStr += "\"";
+	}
 	
-	jsonStr += "\", \"file_extension\": \"";
+	jsonStr += ", \"file_extension\": \"";
 	jsonStr += v->file_extension;
 	jsonStr += "\", \"file_size_bytes\": " + std::to_string(v->file_size_bytes);
 	jsonStr += ", \"has_preview\": ";
@@ -1150,7 +1091,8 @@ void VenceServer::getVideoRecord(const httplib::Request& req, httplib::Response&
 	
 	res.status = 200;
 	res.set_content(jsonStr, "application/json");
-	free(v->origin);
+	if(v->url){free(v->url);}
+	if(v->absolute_path){free(v->absolute_path);}
 	free(v);
 	return;
 }
@@ -1732,7 +1674,7 @@ void VenceServer::getIntegrations(const httplib::Request& req, httplib::Response
 		setResFailCode(res, 500, VENCE_NO_MEMORY);
 		return;
 	}
-	fillIntegrations(INTEGRATIONS_INFO);
+	this->api->fillIntegrations(INTEGRATIONS_INFO);
 
 	std::string json = "{\"status\": true, \"integrations\": {";
 

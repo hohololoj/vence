@@ -14,6 +14,8 @@ enum ReturnCodes{
 	VENCE_NO_CWD = 6,
 	VENCE_ID_NOT_PRESENT = 7,
 	VENCE_ARCHIVE_CORRUPTED = 8,
+	VENCE_NO_YTDLP = 9,
+	VENCE_SETTINGS_NOT_FOUND = 10,
 
 	//file validation 1000
 	VENCE_FILE_EXTENSION_NOT_FOUND = 1001,
@@ -61,6 +63,7 @@ enum ReturnCodes{
 	VENCE_HTTP_FOREIGN_SERVER_ERROR = 4012,
 	VENCE_HTTP_REQUEST_REJECTED = 4013,
 
+	VENCE_UNKNOWN            = 9998,
 	VENCE_FATAL              = 9999,
 };
 
@@ -102,6 +105,8 @@ inline ReturnCodes mapDBCodes(int DBCode){
 		case DB_TAG_NOT_EXISTS: {return VENCE_DB_TAG_NOT_EXISTS;}
 
 		case DB_NOTE_NOT_EXISTS: {return VENCE_DB_NOTE_NOT_EXISTS;}
+
+		case DB_SETTINGS_NOT_FOUND: {return VENCE_SETTINGS_NOT_FOUND;}
 
         case DB_GENERAL_FAIL:
         default: {return VENCE_DB_GENERAL_ERROR;}

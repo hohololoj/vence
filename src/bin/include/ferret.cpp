@@ -72,7 +72,12 @@ HRESULT FerretDropTarget::DragLeave() {
 }
 
 HRESULT FerretDropTarget::Drop(IDataObject *d, DWORD, POINTL, DWORD *eff) {
-	*eff = DROPEFFECT_COPY;
+	if (eff) {
+		*eff = DROPEFFECT_COPY;
+	}
+	if (!d) {
+		return E_INVALIDARG;
+	}
 
 	FORMATETC fmt = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
 	STGMEDIUM stg = {};
@@ -85,10 +90,10 @@ HRESULT FerretDropTarget::Drop(IDataObject *d, DWORD, POINTL, DWORD *eff) {
 		DROPFILES *df = reinterpret_cast<DROPFILES *>(h);
 
 		if (df->fWide) {
-			const WCHAR *paths = (WCHAR *)((BYTE *)h + df->pFiles);
+			const WCHAR *paths = (const WCHAR *)((BYTE *)h + df->pFiles);
 			this->api->onFileDropW(paths);
 		} else {
-			const char *paths = (char *)(BYTE *)h + df->pFiles;
+			const char *paths = (const char *)((BYTE *)h + df->pFiles);
 			this->api->onFileDropA(paths);
 		}
 

@@ -18,15 +18,6 @@
 #define RANGE_NOT_FILLED -1
 
 class VenceAPI;
-#define INTEGRATION_VERSION_MAX_CHARS 64
-struct Integrations{
-	int ffmpeg_state;
-	char ffmpeg_version[INTEGRATION_VERSION_MAX_CHARS];
-	int ytdlp_state;
-	char ytdlp_version[INTEGRATION_VERSION_MAX_CHARS];
-	int whisper_state;
-	char whisper_version[INTEGRATION_VERSION_MAX_CHARS];
-};
 
 extern WCHAR* cwd;
 enum ReturnCodes;
@@ -64,6 +55,8 @@ class VenceServer{
 		void deleteTags(const httplib::Request& req, httplib::Response& res);
 		void searchTags(const httplib::Request& req, httplib::Response& res);
 		void tagExists(const httplib::Request& req, httplib::Response& res);
+
+		std::string getMimeType(const std::string& ext);
 
 		void getUploadingVideos(const httplib::Request& req, httplib::Response& res);
 		void getVideoStream(const httplib::Request& req, httplib::Response& res);

@@ -10,7 +10,9 @@
 #define rollback() sqlite3_exec(this->db, "ROLLBACK", NULL, NULL, NULL)
 
 VenceDB::VenceDB(){}
-VenceDB::~VenceDB(){}
+VenceDB::~VenceDB(){
+	sqlite3_close(this->db);
+}
 
 int VenceDB::mapSQLiteErr(int errCode){
     int base = errCode & 0xFF;
@@ -49,7 +51,7 @@ int VenceDB::mapSQLiteErr(int errCode){
     }
 }
 
-int VenceDB::init(DBSettings* dbSettings){
+int VenceDB::init(DBSettings* dbSettings, bool migrate){
 	if(sqlite3_open16(dbSettings->dbFileName, &db) != SQLITE_OK){
 		return DB_FAILED_TO_OPEN;
 	}
@@ -62,7 +64,18 @@ int VenceDB::init(DBSettings* dbSettings){
 	if(sqlite3_exec(this->db, "PRAGMA foreign_keys = ON", NULL, NULL, NULL) != SQLITE_OK){
 		return DB_FAILED_TO_OPEN;
 	}
-	return this->migrate();
+	
+	this->cs = (CRITICAL_SECTION*)malloc(sizeof(CRITICAL_SECTION));
+	if(this->cs == NULL){
+		return DB_NO_MEM;
+	}
+
+	BOOL ok = InitializeCriticalSectionAndSpinCount(this->cs, 4000);
+	if(!ok){return DB_GENERAL_FAIL;}
+	if(migrate){
+		return this->migrate();
+	}
+	return DB_OK;
 }
 int VenceDB::migrate(){
 
@@ -89,7 +102,8 @@ int VenceDB::migrate(){
 			"id INTEGER PRIMARY KEY,"
 			"name TEXT NOT NULL DEFAULT 'Untitled',"
 			"origin_type INTEGER NOT NULL,"
-			"origin TEXT NOT NULL,"
+			"url TEXT DEFAULT NULL,"
+			"absolute_path TEXT DEFAULT NULL,"
 			"file_extension TEXT NOT NULL,"
 			"file_size_bytes INTEGER NOT NULL DEFAULT 0,"
 			"has_preview INTEGER NOT NULL DEFAULT 0,"
@@ -105,6 +119,19 @@ int VenceDB::migrate(){
 			"enc_iv BLOB,"
 			"updated_at INTEGER NOT NULL DEFAULT (unixepoch())"
 		")",
+		NULL,
+		NULL,
+		NULL
+	);
+	if(status != SQLITE_OK){
+		return DB_FAILED_TO_MIGRATE;
+	}
+	std::string sql = 
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_videos_unique_url "
+		"ON Videos(url)";
+	status = sqlite3_exec(
+		this->db,
+		sql.c_str(),
 		NULL,
 		NULL,
 		NULL
@@ -203,21 +230,25 @@ int VenceDB::migrate(){
 }
 
 int VenceDB::getTagsById(INT64 id, TagEntity* tag){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT id, tag, created_at FROM TAGS WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return this->mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return this->mapSQLiteErr(status);
 	}
 
 	if(sqlite3_step(stmt) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NOT_FOUND;
 	}
 
@@ -229,6 +260,7 @@ int VenceDB::getTagsById(INT64 id, TagEntity* tag){
 	tag->bName = sqlite3_column_bytes(stmt, 1);
 	if(nameBuf == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_UNEXPECTED_NULL_VALUE;
 	}
 
@@ -237,51 +269,62 @@ int VenceDB::getTagsById(INT64 id, TagEntity* tag){
 	memcpy(tag->name, nameBuf, tag->bName);
 	tag->name[tag->bName] = '\0';
 
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getTagsCount(INT64* cTags){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT COUNT(*) FROM Tags");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if(sqlite3_step(stmt) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_GENERAL_FAIL;
 	}
 
 	*cTags = sqlite3_column_int64(stmt, 0);
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::insertTags(TagEntityInsert* tag, INT64* insertedId){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "INSERT INTO Tags (tag) VALUES(?1) RETURNING id");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, tag->name, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if(sqlite3_step(stmt) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	*insertedId = sqlite3_column_int64(stmt, 0);
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getTagsListSortAlphabet(int sortValue, std::string& searchStr, std::string& buf){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt;
 	buf.reserve(1024*1024);
 
@@ -299,12 +342,14 @@ int VenceDB::getTagsListSortAlphabet(int sortValue, std::string& searchStr, std:
 
 	int status = prepare(stmt, sql.c_str());
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, searchStr.c_str(), -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -335,12 +380,15 @@ int VenceDB::getTagsListSortAlphabet(int sortValue, std::string& searchStr, std:
 	sqlite3_finalize(stmt);
 	if(status != SQLITE_DONE){
 		buf = sqlite3_errmsg(this->db);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getTagsListSortDate(int sortValue, std::string& searchStr, std::string& buf){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt;
 	buf.reserve(1024*1024);
 
@@ -358,12 +406,14 @@ int VenceDB::getTagsListSortDate(int sortValue, std::string& searchStr, std::str
 
 	int status = prepare(stmt, sql.c_str());
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, searchStr.c_str(), -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -393,27 +443,33 @@ int VenceDB::getTagsListSortDate(int sortValue, std::string& searchStr, std::str
 
 	sqlite3_finalize(stmt);
 	if(status != SQLITE_DONE){
-		return status;
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
 	}
 
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::updateTagsById(TagEntity* tag){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "UPDATE Tags SET tag = ?1, created_at = unixepoch() WHERE id = ?2");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, tag->name, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	status = sqlite3_bind_int64(stmt, 2, tag->id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -421,24 +477,30 @@ int VenceDB::updateTagsById(TagEntity* tag){
 	sqlite3_finalize(stmt);
 
 	if(status != SQLITE_DONE){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	if(sqlite3_changes(this->db) == 0){
+		LeaveCriticalSection(this->cs);
 		return DB_NOT_FOUND;
 	}
 
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::deleteTagById(INT64 id){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "DELETE FROM Tags WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	status = sqlite3_bind_int64(stmt, 1, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -447,29 +509,35 @@ int VenceDB::deleteTagById(INT64 id){
 	sqlite3_finalize(stmt);
 	
 	if(status == SQLITE_DONE){
+		LeaveCriticalSection(this->cs);
 		return DB_OK;
 	}
 	else{
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 }
 int VenceDB::searchTagsByName(const char* name, TagEntity** te, INT64* cTags){
+	EnterCriticalSection(this->cs);
 	*cTags = 0;
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT COUNT(*) FROM Tags WHERE tag LIKE '%' || ?1 || '%'");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, name, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	*cTags = sqlite3_column_int64(stmt, 0);
@@ -477,23 +545,27 @@ int VenceDB::searchTagsByName(const char* name, TagEntity** te, INT64* cTags){
 	stmt = NULL;
 
 	if(*cTags == 0){
+		LeaveCriticalSection(this->cs);
 		return DB_NOT_FOUND;
 	}
 
 	status = prepare(stmt, "SELECT id, tag, created_at FROM Tags WHERE tag LIKE '%' || ?1 || '%'");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, name, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	(*te) = (TagEntity*)malloc((*cTags)*sizeof(TagEntity));
 	if((*te) == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -516,6 +588,7 @@ int VenceDB::searchTagsByName(const char* name, TagEntity** te, INT64* cTags){
 	if(status != SQLITE_DONE){
 		free(*te);
 		(*te) = NULL;
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -523,82 +596,356 @@ int VenceDB::searchTagsByName(const char* name, TagEntity** te, INT64* cTags){
 		*cTags = tcTags;
 	}
 
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::tagExists(const char* tag){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT EXISTS(SELECT 1 FROM Tags WHERE tag = ?1)");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, tag, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
-		if(status == SQLITE_DONE){return DB_GENERAL_FAIL;}
+		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
+			return DB_GENERAL_FAIL;
+		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	int exists = sqlite3_column_int(stmt, 0);
 	sqlite3_finalize(stmt);
 
-	if(exists == TRUE){return DB_OK;}
-	else{return DB_NOT_FOUND;}
+	if(exists == TRUE){
+		LeaveCriticalSection(this->cs);
+		return DB_OK;
+	}
+	else{
+		LeaveCriticalSection(this->cs);
+		return DB_NOT_FOUND;
+	}
 }
 
-int VenceDB::preloadVideo(PreloadVideo* pv){
+int VenceDB::saveVideoTask(TaskData* td, INT64* updatedAt){
+
+	if(td->url == NULL && td->absolutePath == NULL || td == NULL){
+		return DB_BAD_INPUT;
+	}
+
+	EnterCriticalSection(this->cs);
+
 	sqlite3_stmt* stmt = NULL;
 
-	int status = prepare(stmt, "INSERT INTO Videos (name, file_extension, state, origin_type, origin) VALUES (?1, ?2, ?3, ?4, ?5)");
+	int status = prepare(stmt, "INSERT INTO VIDEOS (url, absolute_path, origin_type, state, name, file_extension) VALUES (?1, ?2, ?3, ?4, 'Untitled', '') RETURNING id, updated_at");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if(td->url == NULL){
+		status = sqlite3_bind_null(stmt, 1);
+	}
+	else{
+		status = sqlite3_bind_text16(stmt, 1, td->url, -1, SQLITE_STATIC);
+	}
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	if(td->absolutePath == NULL){
+		status = sqlite3_bind_null(stmt, 2);
+	}
+	else{
+		status = sqlite3_bind_text16(stmt, 2, td->absolutePath, -1, SQLITE_STATIC);
+	}
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	status = sqlite3_bind_int(stmt, 3, td->originType);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	status = sqlite3_bind_int(stmt, 4, td->state);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		if(status == SQLITE_DONE){
+			sqlite3_finalize(stmt);
+			LeaveCriticalSection(this->cs);
+			return DB_GENERAL_FAIL;
+		}
+		goto exit_fail;
+	}
+
+	td->videoId = sqlite3_column_int64(stmt, 0);
+	*updatedAt = sqlite3_column_int64(stmt, 1)*1000;
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+
+	exit_fail:{
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+}
+int VenceDB::getLoaderSettings(LoaderSettings* ls){
+	EnterCriticalSection(this->cs);
+
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "SELECT maxVideoResolution FROM Settings WHERE id = 1");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+	
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		if(status == SQLITE_DONE){
+			return DB_SETTINGS_NOT_FOUND;
+		}
+		return mapSQLiteErr(status);
+	}
+
+	ls->maxVideoHeight = sqlite3_column_int(stmt, 0);
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+}
+int VenceDB::setVideoPath(INT64 videoId, const WCHAR* path){
+	EnterCriticalSection(this->cs);
+
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "UPDATE Videos SET absolute_path = ?1 WHERE id = ?2");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text16(stmt, 1, path, -1, SQLITE_STATIC);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	status = sqlite3_bind_int64(stmt, 2, videoId);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
+		goto exit_fail;
+	}
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+
+	exit_fail:{
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+}
+int VenceDB::deleteVideoById(INT64 videoId){
+	EnterCriticalSection(this->cs);
+
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "DELETE FROM Videos WHERE id = ?1");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int64(stmt, 1, videoId);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
+		goto exit_fail;
+	}
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+
+	exit_fail:{
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+}
+int VenceDB::preloadVideo(PreloadVideo* pv){
+	EnterCriticalSection(this->cs);
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "INSERT INTO Videos (name, file_extension, state, origin_type, url, absolute_path) VALUES (?1, ?2, ?3, ?4, ?5, ?6)");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text16(stmt, 1, (pv->name != NULL ? pv->name : L"Untitled"), -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	
 	status = sqlite3_bind_text16(stmt, 2, pv->fileExtension, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 3, pv->state);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int(stmt, 4, pv->origin_type);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
-	status = sqlite3_bind_text16(stmt, 5, pv->origin, -1, SQLITE_STATIC);
+	status = sqlite3_bind_text16(stmt, 5, pv->url, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text16(stmt, 6, pv->absolutePath, -1, SQLITE_STATIC);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return this->mapSQLiteErr(status);
 	}
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+}
+int VenceDB::preloadVideosFromURL(PreloadVideoURL* pvu, int pushed, WCHAR* urls){
+	EnterCriticalSection(this->cs);
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "INSERT INTO Videos (name, file_extension, state, origin_type, origin) VALUES (?1, ?2, ?3, ?4, ?5)");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text(stmt, 1, "Untitled", 8, SQLITE_STATIC);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text(stmt, 2, "", 0, SQLITE_STATIC);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int(stmt, 3, VIDEO_DOWNLOAD_PENDING);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int(stmt, 4, ORIGIN_URL);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = begin();
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	
+	for(int i = 0; i < pushed; i++){
+		int len = pvu[i].originEndIdx - pvu[i].originStartIdx;
+
+		status = sqlite3_bind_text16(stmt, 5, (urls + (pvu[i].originStartIdx)), len*sizeof(WCHAR), SQLITE_STATIC);
+		if(status != SQLITE_OK){
+			sqlite3_finalize(stmt);
+			rollback();
+			LeaveCriticalSection(this->cs);
+			return mapSQLiteErr(status);
+		}
+		
+		if((status = sqlite3_step(stmt)) != SQLITE_DONE && status != SQLITE_CONSTRAINT_UNIQUE){
+			sqlite3_finalize(stmt);
+			rollback();
+			LeaveCriticalSection(this->cs);
+			return mapSQLiteErr(status);
+		}
+		status = sqlite3_reset(stmt);
+		if(status != SQLITE_OK){
+			sqlite3_finalize(stmt);
+			rollback();
+			LeaveCriticalSection(this->cs);
+			return mapSQLiteErr(status);
+		}
+	}
+
+	sqlite3_finalize(stmt);
+
+	status = commit();
+	if(status != SQLITE_OK){
+		rollback();
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::updateVideoState(INT64 id, INT64 state, int error, INT64 error_code){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = sqlite3_prepare_v2(
@@ -613,6 +960,7 @@ int VenceDB::updateVideoState(INT64 id, INT64 state, int error, INT64 error_code
 		NULL
 	);
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -624,6 +972,7 @@ int VenceDB::updateVideoState(INT64 id, INT64 state, int error, INT64 error_code
 	}
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -635,6 +984,7 @@ int VenceDB::updateVideoState(INT64 id, INT64 state, int error, INT64 error_code
 	}
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -646,12 +996,14 @@ int VenceDB::updateVideoState(INT64 id, INT64 state, int error, INT64 error_code
 	}
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 4, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -659,35 +1011,166 @@ int VenceDB::updateVideoState(INT64 id, INT64 state, int error, INT64 error_code
 	status = sqlite3_step(stmt);
 	if(status != SQLITE_DONE){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
+int VenceDB::updateVideoFileInfo(INT64 id, char name[], char extension[], INT64 bFileSize){
+	EnterCriticalSection(this->cs);
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "UPDATE Videos SET name = ?1, file_extension = ?2, file_size_bytes = ?3 WHERE id = ?4");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text(stmt, 1, name, -1, SQLITE_STATIC);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text(stmt, 2, extension, -1, SQLITE_STATIC);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int64(stmt, 3, bFileSize);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int64(stmt, 4, id);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+}
+int VenceDB::hasPendingTask(bool* hasPendingTask){
+	EnterCriticalSection(this->cs);
+
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "SELECT 1 FROM Videos WHERE state = ?1 OR state = ?2 LIMIT 1");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int(stmt, 1, VIDEO_DOWNLOAD_PENDING);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	status = sqlite3_bind_int(stmt, 2, VIDEO_PRELOAD_PENDING);
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		if(status == SQLITE_DONE){
+			*hasPendingTask = false;
+			return DB_OK;
+		}
+		return mapSQLiteErr(status);
+	}
+
+	*hasPendingTask = sqlite3_column_int64(stmt, 0) != 0;
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+
+	exit_fail:{
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+}
+int VenceDB::setVideoFileInfo(SetVideoFileInfo* svfi){
+	EnterCriticalSection(this->cs);
+
+	sqlite3_stmt* stmt = NULL;
+	
+	int status = prepare(stmt, "UPDATE Videos SET name = ?1, file_extension = ?2 WHERE id = ?3");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_text16(stmt, 1, svfi->name, -1, SQLITE_STATIC);
+	if(status != SQLITE_OK){goto exit_fail;}
+
+	status = sqlite3_bind_text16(stmt, 2, svfi->fileExtension, -1, SQLITE_STATIC);
+	if(status != SQLITE_OK){goto exit_fail;}
+
+	status = sqlite3_bind_int64(stmt, 3, svfi->id);
+	if(status != SQLITE_OK){goto exit_fail;}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
+		goto exit_fail;
+	}
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+
+	exit_fail:{
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+}
 int VenceDB::getUploadingVideos(INT64* cVideos, Video** videosBuf){
+	EnterCriticalSection(this->cs);
 	Video* vBufPtr = *videosBuf;
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT COUNT(*) FROM Videos WHERE state <> ?1 AND error <> 1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, VIDEO_DONE);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if(sqlite3_step(stmt) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_GENERAL_FAIL;
 	}
 
 	*cVideos = sqlite3_column_int64(stmt, 0);
 	if(*cVideos == 0){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_OK;
 	}
 
@@ -698,12 +1181,14 @@ int VenceDB::getUploadingVideos(INT64* cVideos, Video** videosBuf){
 	*videosBuf = vBufPtr;
 	if(vBufPtr == NULL){
 		*cVideos = 0;
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
 	status = prepare(stmt, "SELECT id, name, file_extension, file_size_bytes, has_preview, has_meta, duration_ms, state, error, error_type, codec, recode_recommended, is_encrypted, updated_at FROM Videos WHERE state <> ?1 AND error <> 1");
 	if(status != SQLITE_OK){
 		free(vBufPtr);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -711,6 +1196,7 @@ int VenceDB::getUploadingVideos(INT64* cVideos, Video** videosBuf){
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
 		free(vBufPtr);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -749,178 +1235,201 @@ int VenceDB::getUploadingVideos(INT64* cVideos, Video** videosBuf){
 		*videosBuf = NULL;
 		*cVideos = 0;
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
-int VenceDB::getVideosToPreload(INT64* cVideos, LoadVideo** lvb){
+int VenceDB::hasVideoToDownload(bool* hasVideoToDownload){
+	EnterCriticalSection(this->cs);
+	*hasVideoToDownload = false;
 	sqlite3_stmt* stmt = NULL;
-	INT64 records = 0;
-	*lvb = NULL;
 
-	int status = prepare(stmt, "SELECT COUNT(*) FROM Videos WHERE state = ?1 AND origin_type = ?2 AND error <> 1");
+	int status = prepare(stmt, "SELECT COUNT(*) from Videos WHERE origin_type = ?1 AND state = ?2");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
-	
-	status = sqlite3_bind_int(stmt, 1, VIDEO_PRELOADING_STATE);
-	if(status != SQLITE_OK){
-		sqlite3_finalize(stmt);
-		return mapSQLiteErr(status);
-	}
-	
-	status = sqlite3_bind_int(stmt, 2, ORIGIN_FILE);
+
+	status = sqlite3_bind_int(stmt, 1, ORIGIN_FILE);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
-	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
-		sqlite3_finalize(stmt);
-		return mapSQLiteErr(status);
-	}
-
-	records = sqlite3_column_int64(stmt, 0);
-	
-	sqlite3_finalize(stmt);
-	stmt = NULL;
-	
-	if(records == 0){
-		*cVideos = 0;
-		return DB_OK;
-	}
-
-	status = prepare(stmt, "SELECT id, origin, origin_type FROM Videos WHERE state = ?1 AND origin_type = ?2 AND error <> 1");
-	if(status != SQLITE_OK){
-		return mapSQLiteErr(status);
-	}
-
-	status = sqlite3_bind_int(stmt, 1, VIDEO_PRELOADING_STATE);
+	status = sqlite3_bind_int(stmt, 2, VIDEO_DOWNLOAD_PENDING);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
-		return mapSQLiteErr(status);
-	}
-	
-	status = sqlite3_bind_int(stmt, 2, ORIGIN_FILE);
-	if(status != SQLITE_OK){
-		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
-	*lvb = (LoadVideo*)malloc(sizeof(LoadVideo)*(records));
-	if(*lvb == NULL){
-		sqlite3_finalize(stmt);
-		*cVideos = 0;
-		return DB_NO_MEM;
-	}
-
-	int index = 0;
-
-	while((status = sqlite3_step(stmt)) == SQLITE_ROW){
-
-		(*lvb)[index].id = sqlite3_column_int64(stmt, 0);
-
-		const WCHAR* origin = (const WCHAR*)sqlite3_column_text16(stmt, 1);
-		if(origin == NULL){
-			for(int i = 0; i < index; i++){
-				free((*lvb)[i].origin);
-			}
-			free(*lvb);
-			*lvb = NULL;
-			*cVideos = 0;
-			sqlite3_finalize(stmt);
-			return DB_UNEXPECTED_NULL_VALUE;
-		}
-		int bOrigin = sqlite3_column_bytes16(stmt, 1);
-
-		(*lvb)[index].origin = (WCHAR*)malloc(bOrigin+sizeof(WCHAR));
-		if((*lvb)[index].origin == NULL){
-			for(int i = 0; i < index; i++){
-				free((*lvb)[i].origin);
-			}
-			free(*lvb);
-			*lvb = NULL;
-			*cVideos = 0;
-			sqlite3_finalize(stmt);
-			return DB_NO_MEM;
-		}
-
-		memcpy((*lvb)[index].origin, origin, bOrigin);
-		(*lvb)[index].origin[bOrigin/sizeof(WCHAR)] = L'\0';
-
-		(*lvb)[index].origin_type = sqlite3_column_int(stmt, 2);
-
-		index++;
-	}
-
-	status = mapSQLiteErr(status);
-	sqlite3_finalize(stmt);
-	if(status != DB_OK){
-		for(int i = 0; i < index; i++){
-			free((*lvb)[i].origin);
-		}
-		free(*lvb);
-		*cVideos = 0;
-		*lvb = NULL;
-		return status;
-	}
-	*cVideos = index;
-	return status;
+	LeaveCriticalSection(this->cs);
+	return sqlite3_column_int64(stmt, 0) != 0;
 }
-int VenceDB::updateVideoSize(INT64 id, INT64 bSize){
+int VenceDB::getVideoToDownload(DownloadVideo* dv){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
-	int status = prepare(stmt, "UPDATE Videos SET file_size_bytes = ?1 WHERE id = ?2");
+	int status = prepare(stmt, "SELECT id, url FROM Videos WHERE state = ?1 LIMIT 1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
-	status = sqlite3_bind_int64(stmt, 1, bSize);
-	if(status != SQLITE_OK){
-		sqlite3_finalize(stmt);
-		return mapSQLiteErr(status);
-	}
-	status = sqlite3_bind_int64(stmt, 2, id);
+	status = sqlite3_bind_int(stmt, 1, VIDEO_DOWNLOAD_PENDING);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
-		return mapSQLiteErr(status);
-	}
-
-	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
-		sqlite3_finalize(stmt);
-		return mapSQLiteErr(status);
-	}
-
-	sqlite3_finalize(stmt);
-	return mapSQLiteErr(status);
-}
-int VenceDB::getVideoStreamInfo(INT64 id, StreamVideoInfo** svi){
-	sqlite3_stmt* stmt = NULL;
-
-	int status = prepare(stmt, "SELECT file_size_bytes, file_extension, is_encrypted FROM Videos WHERE id = ?1");
-	if(status != SQLITE_OK){
-		return mapSQLiteErr(status);
-	}
-
-	status = sqlite3_bind_int64(stmt, 1, id);
-	if(status != SQLITE_OK){
-		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
 		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
 			return DB_NOT_FOUND;
 		}
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	dv->id = sqlite3_column_int64(stmt, 0);
+
+	int originLen;
+	const WCHAR* origin = (const WCHAR*)sqlite3_column_text16(stmt, 1);
+	originLen = sqlite3_column_bytes16(stmt, 1);
+
+	dv->url = (WCHAR*)malloc(originLen+1);
+	if(dv->url == NULL){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return DB_NO_MEM;
+	}
+	memcpy(dv->url, origin, originLen);
+	dv->url[originLen] = L'\0';
+	
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+}
+int VenceDB::getVideoToLoad(LoadVideo* lv){
+	EnterCriticalSection(this->cs);
+
+	sqlite3_stmt* stmt = NULL;
+	
+	int status = prepare(stmt, "SELECT id, absolute_path FROM Videos WHERE state = ?1 LIMIT 1");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int(stmt, 1, VIDEO_PRELOAD_PENDING);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		if(status == SQLITE_DONE){
+			return DB_NOT_FOUND;
+		}
+		return mapSQLiteErr(status);
+	}
+
+	lv->id = sqlite3_column_int64(stmt, 0);
+	const WCHAR* absolutePath = (const WCHAR*)sqlite3_column_text16(stmt, 1);
+	int bAbsolutePath = sqlite3_column_bytes16(stmt, 1);
+
+	if(bAbsolutePath != 0){
+		lv->absolutePath = (WCHAR*)malloc(bAbsolutePath + sizeof(WCHAR));
+		if(lv->absolutePath == NULL){
+			sqlite3_finalize(stmt);
+			LeaveCriticalSection(this->cs);
+			return DB_NO_MEM;
+		}
+		memcpy(lv->absolutePath, absolutePath, bAbsolutePath);
+		lv->absolutePath[bAbsolutePath/sizeof(WCHAR)] = L'\0';
+	}
+	else{
+		lv->absolutePath = NULL;
+	}
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+}
+int VenceDB::updateVideoSize(INT64 id, INT64 bSize){
+	EnterCriticalSection(this->cs);
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "UPDATE Videos SET file_size_bytes = ?1 WHERE id = ?2");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int64(stmt, 1, bSize);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+	status = sqlite3_bind_int64(stmt, 2, id);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return mapSQLiteErr(status);
+}
+int VenceDB::getVideoStreamInfo(INT64 id, StreamVideoInfo** svi){
+	EnterCriticalSection(this->cs);
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "SELECT file_size_bytes, file_extension, is_encrypted FROM Videos WHERE id = ?1");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	status = sqlite3_bind_int64(stmt, 1, id);
+	if(status != SQLITE_OK){
+		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		sqlite3_finalize(stmt);
+		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
+			return DB_NOT_FOUND;
+		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	*svi = (StreamVideoInfo*)malloc(sizeof(StreamVideoInfo));
 	if(*svi == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -934,86 +1443,104 @@ int VenceDB::getVideoStreamInfo(INT64 id, StreamVideoInfo** svi){
 	(*svi)->is_encrypted = sqlite3_column_int(stmt, 2);
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::setVideoDuration(INT64 id, INT64 duration){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 	
 	int status = prepare(stmt, "UPDATE Videos SET duration_ms = ?1 WHERE id = ?2");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, duration);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 2, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::setHasPreview(INT64 id, bool has_preview){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "UPDATE Videos SET has_preview = ?1 WHERE id = ?2");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int(stmt, 1, (has_preview ? 1 : 0));
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 2, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if(sqlite3_step(stmt) != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	sqlite3_finalize(stmt);
 	
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getVideoUploadStateInfo(INT64 id, UploadStateInfo** usi){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 	
 	int status = prepare(stmt, "SELECT has_preview, has_meta, is_encrypted FROM Videos WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	(*usi) = (UploadStateInfo*)malloc(sizeof(UploadStateInfo));
 	if(*usi == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -1022,33 +1549,40 @@ int VenceDB::getVideoUploadStateInfo(INT64 id, UploadStateInfo** usi){
 	(*usi)->is_encrypted = sqlite3_column_int(stmt, 2);
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getVideoById(INT64 id, Video** v){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 	
-	int status = prepare(stmt, "SELECT id, name, origin_type, origin, file_extension, file_size_bytes, has_preview, has_meta, duration_ms, state, error, error_type, codec, recode_recommended, is_encrypted, updated_at FROM Videos WHERE id = ?1");
+	int status = prepare(stmt, "SELECT id, name, origin_type, url, file_extension, file_size_bytes, has_preview, has_meta, duration_ms, state, error, error_type, codec, recode_recommended, is_encrypted, updated_at, absolute_path FROM Videos WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
 		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
 			return DB_NOT_FOUND;
 		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	(*v) = (Video*)malloc(sizeof(Video));
 	if((*v) == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -1061,19 +1595,20 @@ int VenceDB::getVideoById(INT64 id, Video** v){
 
 	(*v)->origin_type = sqlite3_column_int(stmt, 2);
 
-	const char* origin = (const char*)sqlite3_column_text(stmt, 3);
-	int bOrigin = sqlite3_column_bytes(stmt, 3);
-	(*v)->origin = (char*)malloc(bOrigin+1);
-	if((*v)->origin == NULL){
+	const char* url = (const char*)sqlite3_column_text(stmt, 3);
+	int bUrl = sqlite3_column_bytes(stmt, 3);
+	(*v)->url = (char*)malloc(bUrl+1);
+	if((*v)->url == NULL){
 		sqlite3_finalize(stmt);
 		free(*v);
 		(*v) = NULL;
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
-	if(origin != NULL){
-		memcpy((*v)->origin, origin, bOrigin);
+	if(url != NULL){
+		memcpy((*v)->url, url, bUrl);
 	}
-	(*v)->origin[bOrigin] = '\0';
+	(*v)->url[bUrl] = '\0';
 	
 	const char* file_extension = (const char*)sqlite3_column_text(stmt, 4);
 	int bFile_extension = sqlite3_column_bytes(stmt, 4);
@@ -1092,32 +1627,54 @@ int VenceDB::getVideoById(INT64 id, Video** v){
 	(*v)->is_encrypted = sqlite3_column_int(stmt, 14);
 	(*v)->updated_at = sqlite3_column_int64(stmt, 15)*1000;
 
+	const char* path = (const char*)sqlite3_column_text(stmt, 16);
+	int bPath = sqlite3_column_bytes(stmt, 16);
+	(*v)->absolute_path = (char*)malloc(bPath+1);
+	if((*v)->absolute_path == NULL){
+		sqlite3_finalize(stmt);
+		free(*v);
+		free((*v)->url);
+		(*v) = NULL;
+		LeaveCriticalSection(this->cs);
+		return DB_NO_MEM;
+	}
+	if(path != NULL){
+		memcpy((*v)->absolute_path, path, bPath);
+	}
+	(*v)->absolute_path[bPath] = '\0';
+
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::setVideoMeta(SetVideoMeta* svm){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "DELETE FROM TagVideos WHERE video_id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, svm->videoId);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = begin();
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1127,6 +1684,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	status = prepare(stmt, "INSERT INTO TagVideos VALUES(?1, ?2)");;
 	if(status != SQLITE_OK){
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1134,6 +1692,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	if(status != SQLITE_OK){
 		rollback();
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1144,6 +1703,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 		if(status != SQLITE_OK){
 			sqlite3_finalize(stmt);
 			rollback();
+			LeaveCriticalSection(this->cs);
 			return mapSQLiteErr(status);
 		}
 
@@ -1152,8 +1712,10 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 			sqlite3_finalize(stmt);
 			rollback();
 			if(rc == DB_NO_FOREIGN_KEY){
+				LeaveCriticalSection(this->cs);
 				return DB_TAG_NOT_EXISTS;
 			}
+			LeaveCriticalSection(this->cs);
 			return rc;
 		}
 
@@ -1161,6 +1723,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 		if(status != SQLITE_OK){
 			sqlite3_finalize(stmt);
 			rollback();
+			LeaveCriticalSection(this->cs);
 			return mapSQLiteErr(status);
 		}
 	}
@@ -1171,6 +1734,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	status = prepare(stmt, "INSERT INTO NoteVideos VALUES (?1, ?2)");
 	if(status != SQLITE_OK){
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1178,6 +1742,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1187,6 +1752,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 		if(status != SQLITE_OK){
 			sqlite3_finalize(stmt);
 			rollback();
+			LeaveCriticalSection(this->cs);
 			return mapSQLiteErr(status);
 		}
 
@@ -1195,8 +1761,10 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 			sqlite3_finalize(stmt);
 			rollback();
 			if(rc == DB_NO_FOREIGN_KEY){
+				LeaveCriticalSection(this->cs);
 				return DB_NOTE_NOT_EXISTS;
 			}
+			LeaveCriticalSection(this->cs);
 			return rc;
 		}
 
@@ -1204,6 +1772,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 		if(status != SQLITE_OK){
 			sqlite3_finalize(stmt);
 			rollback();
+			LeaveCriticalSection(this->cs);
 			return mapSQLiteErr(status);
 		}
 	}
@@ -1214,6 +1783,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	status = prepare(stmt, "UPDATE Videos SET name = ?1, has_meta = 1 WHERE id = ?2");
 	if(status != SQLITE_OK){
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1221,6 +1791,7 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1228,12 +1799,14 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1242,11 +1815,14 @@ int VenceDB::setVideoMeta(SetVideoMeta* svm){
 	status = commit();
 	if(status != SQLITE_OK){
 		rollback();
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* minLength){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 	*buf = NULL;
 	BYTE* lBuf = NULL;
@@ -1254,18 +1830,24 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 
 	int status = prepare(stmt, "SELECT COUNT(*) FROM NoteVideos WHERE video_id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, videoId);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
-		if(status == SQLITE_DONE){return DB_GENERAL_FAIL;}
+		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
+			return DB_GENERAL_FAIL;
+		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1274,6 +1856,7 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 	stmt = NULL;
 
 	if(*cNotes == 0){
+		LeaveCriticalSection(this->cs);
 		return DB_OK;
 	}
 
@@ -1285,12 +1868,14 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 		"WHERE nv.video_id = ?1"
 	);
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, videoId);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1301,6 +1886,7 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 	lBuf = (BYTE*)malloc(bufLen);
 	if(lBuf == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -1318,6 +1904,7 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 				free(lBuf);
 				sqlite3_finalize(stmt);
 				*cNotes = 0;
+				LeaveCriticalSection(this->cs);
 				return DB_NO_MEM;
 			}
 			bufLen *= 2;
@@ -1334,6 +1921,7 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 				free(lBuf);
 				sqlite3_finalize(stmt);
 				*cNotes = 0;
+				LeaveCriticalSection(this->cs);
 				return DB_NO_MEM;
 			}
 			bufLen *= 2;
@@ -1350,33 +1938,42 @@ int VenceDB::getVideoNotes(INT64 videoId, BYTE** buf, INT64* cNotes, size_t* min
 		sqlite3_finalize(stmt);
 		free(lBuf);
 		*cNotes = 0;
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	*buf = lBuf;
 	*minLength = bufLen;
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLength){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 	*buf = NULL;
 	*minLength = 0;
 
 	int status = prepare(stmt, "SELECT COUNT(*) FROM TagVideos WHERE video_id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, videoId);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
-		if(status == SQLITE_DONE){return DB_GENERAL_FAIL;}
+		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
+			return DB_GENERAL_FAIL;
+		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1385,6 +1982,7 @@ int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLe
 	stmt = NULL;
 
 	if(*cTags == 0){
+		LeaveCriticalSection(this->cs);
 		return DB_OK;
 	}
 
@@ -1396,12 +1994,14 @@ int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLe
 		"WHERE tv.video_id = ?1"
 	);
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	
 	status = sqlite3_bind_int64(stmt, 1, videoId);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1409,6 +2009,7 @@ int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLe
 	BYTE* lBuf = (BYTE*)malloc(bufLen);
 	if(lBuf == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -1425,6 +2026,7 @@ int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLe
 			if(newBuf == NULL){
 				free(lBuf);
 				sqlite3_finalize(stmt);
+				LeaveCriticalSection(this->cs);
 				return DB_NO_MEM;
 			}
 			lBuf = newBuf;
@@ -1445,6 +2047,7 @@ int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLe
 			if(newBuf == NULL){
 				free(lBuf);
 				sqlite3_finalize(stmt);
+				LeaveCriticalSection(this->cs);
 				return DB_NO_MEM;
 			}
 			lBuf = newBuf;
@@ -1459,59 +2062,72 @@ int VenceDB::getVideoTags(INT64 videoId, BYTE** buf, INT64* cTags, size_t* minLe
 	if(status != SQLITE_DONE){
 		free(lBuf);
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	*minLength = bufLen;
 	*buf = lBuf;
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 
 int VenceDB::insertNote(const char* text, INT64* returnId){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "INSERT INTO Notes (text) VALUES(?1) RETURNING id");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, text, -1, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
 		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
 			return DB_GENERAL_FAIL;
 		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	*returnId = sqlite3_column_int64(stmt, 0);
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::getNoteByID(INT64 id, Note* n){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT id, text, created_at FROM Notes WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
 		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
 			return DB_NOT_FOUND;
 		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1522,6 +2138,7 @@ int VenceDB::getNoteByID(INT64 id, Note* n){
 
 	if(text == NULL){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return DB_NO_MEM;
 	}
 
@@ -1533,41 +2150,50 @@ int VenceDB::getNoteByID(INT64 id, Note* n){
 	n->created_at = sqlite3_column_int64(stmt, 2)*1000;
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::deleteNote(INT64 id){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "DELETE FROM Notes WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 	
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::batchDeleteNote(INT64* ids, INT64 cNotes){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "DELETE FROM Notes WHERE id = ?1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_exec(this->db, "BEGIN", NULL, NULL, NULL);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1576,12 +2202,14 @@ int VenceDB::batchDeleteNote(INT64* ids, INT64 cNotes){
 		if(status != SQLITE_OK){
 			sqlite3_finalize(stmt);
 			sqlite3_exec(this->db, "ROLLBACK", NULL, NULL, NULL);
+			LeaveCriticalSection(this->cs);
 			return mapSQLiteErr(status);
 		}
 		status = sqlite3_step(stmt);
 		if(status != SQLITE_DONE){
 			sqlite3_finalize(stmt);
 			sqlite3_exec(this->db, "ROLLBACK", NULL, NULL, NULL);
+			LeaveCriticalSection(this->cs);
 			return mapSQLiteErr(status);
 		}
 		sqlite3_reset(stmt);
@@ -1592,32 +2220,39 @@ int VenceDB::batchDeleteNote(INT64* ids, INT64 cNotes){
 	status = sqlite3_exec(this->db, "COMMIT", NULL, NULL, NULL);
 	if(status != SQLITE_OK){
 		sqlite3_exec(this->db, "ROLLBACK", NULL, NULL, NULL);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::editNote(INT64 id, const char* text, UINT bText){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "UPDATE Notes SET text = ?1 WHERE id = ?2");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_text(stmt, 1, text, bText, SQLITE_STATIC);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 2, id);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
@@ -1625,58 +2260,97 @@ int VenceDB::editNote(INT64 id, const char* text, UINT bText){
 	sqlite3_finalize(stmt);
 	
 	if(cChanged == 0){
+		LeaveCriticalSection(this->cs);
 		return DB_NOT_FOUND;
 	}
 
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 
 int VenceDB::getSettings(SettingsDBView* sdbv){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "SELECT * FROM Settings WHERE id = 1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
 		sqlite3_finalize(stmt);
-		if(status == SQLITE_DONE){return DB_NOT_FOUND;}
+		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
+			return DB_NOT_FOUND;
+		}
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
-	
 	sdbv->mask1 = sqlite3_column_int64(stmt, 1);
 	sdbv->maxVideoResolution = sqlite3_column_int(stmt, 2);
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
 int VenceDB::updateSettings(SettingsDBView* sdbv){
+	EnterCriticalSection(this->cs);
 	sqlite3_stmt* stmt = NULL;
 
 	int status = prepare(stmt, "UPDATE Settings SET mask1 = ?1, maxVideoResolution = ?2 WHERE id = 1");
 	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int64(stmt, 1, sdbv->mask1);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	status = sqlite3_bind_int(stmt, 2, sdbv->maxVideoResolution);
 	if(status != SQLITE_OK){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	if((status = sqlite3_step(stmt)) != SQLITE_DONE){
 		sqlite3_finalize(stmt);
+		LeaveCriticalSection(this->cs);
 		return mapSQLiteErr(status);
 	}
 
 	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
+	return DB_OK;
+}
+int VenceDB::getMaxVideoResolution(int* maxVideoResolution){
+	EnterCriticalSection(this->cs);
+	sqlite3_stmt* stmt = NULL;
+
+	int status = prepare(stmt, "SELECT maxVideoResolution FROM Settings WHERE id = 1");
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		sqlite3_finalize(stmt);
+		if(status == SQLITE_DONE){
+			LeaveCriticalSection(this->cs);
+			return DB_NOT_FOUND;			
+		}
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	*maxVideoResolution = sqlite3_column_int(stmt, 0);
+	sqlite3_finalize(stmt);
+	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }

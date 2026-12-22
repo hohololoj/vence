@@ -14,6 +14,8 @@ export const VENCE_ERROR_MESSAGES_RU: Record<VenceError, string> = {
 	[VenceError.VENCE_NO_CWD]: 'Не удалось получить CWD',
 	[VenceError.VENCE_ID_NOT_PRESENT]: 'Сервер не получил поле id',
 	[VenceError.VENCE_ARCHIVE_CORRUPTED]: 'Скачанный архив поврежден и не может быть прочитан',
+	[VenceError.VENCE_NO_YTDLP]: 'Установите yt-dlp в настройках для скачивания по ссылкам.',
+	[VenceError.VENCE_SETTINGS_NOT_FOUND]: 'Не удалось получить запись настроек из БД',
 
 	// file validation 1000
 	[VenceError.VENCE_FILE_EXTENSION_NOT_FOUND]: 'У файла отсутствует расширение',
@@ -74,6 +76,7 @@ export const VENCE_ERROR_MESSAGES_RU: Record<VenceError, string> = {
 
 
 	// fatal
+	[VenceError.VENCE_UNKNOWN]: 'Неизвестная ошибка',
 	[VenceError.VENCE_FATAL]: 'Критическая ошибка',
 };
 
@@ -88,7 +91,12 @@ export const VENCE_STATUS_TEXT_RU: Record<VideoStates, string> = {
 	[VideoStates.PREVIEW_OK]: 'Превью загружено',
 	[VideoStates.META_PENDING]: 'Ожидается заполнение метаданных',
 	[VideoStates.META_OK]: 'Метаданные загружены',
-	[VideoStates.META_FAIL]: 'Ошибка загрузки метаданных'
+	[VideoStates.META_FAIL]: 'Ошибка загрузки метаданных',
+	[VideoStates.VIDEO_DOWNLOAD_ERROR]: 'Ошибка скачивания видео',
+	[VideoStates.VIDEO_DOWNLOAD_PENDING]: 'В очереди на скачивание',
+	[VideoStates.VIDEO_DOWNLOADING]: 'Скачивание',
+	[VideoStates.VIDEO_DOWNLOADED]: 'Скачано',
+	[VideoStates.VIDEO_PRELOAD_PENDING]: 'В очереди на предзагрузку'
 }
 
 export const INTEGRATION_STATUS_TEXT_RU: Record<IntegrationStates, string> = {

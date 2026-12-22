@@ -32,6 +32,7 @@
 #define DB_NO_FOREIGN_KEY 16
 #define DB_TAG_NOT_EXISTS 17
 #define DB_NOTE_NOT_EXISTS 18
+#define DB_SETTINGS_NOT_FOUND 19
 
 #define VIDEO_EMPTY_STATE -1
 #define VIDEO_PRELOADING_STATE 0
@@ -44,6 +45,11 @@
 #define VIDEO_META_LOAD_PENDING 7
 #define VIDEO_META_LOAD_OK 8
 #define VIDEO_META_LOAD_FAIL 9
+#define VIDEO_DOWNLOAD_ERROR 10
+#define VIDEO_DOWNLOAD_PENDING 11
+#define VIDEO_DOWNLOADING 12
+#define VIDEO_DOWNLOADED 13
+#define VIDEO_PRELOAD_PENDING 14
 
 #define VIDEO_EMPTY_ERROR -1
 
@@ -73,17 +79,36 @@ struct DBSettings{
 	const WCHAR* dbFileName;
 };
 
+
+struct TaskData{
+	INT64 videoId;
+	WCHAR* absolutePath;
+	WCHAR* url;
+	int originType;
+	int state;
+};
+struct LoaderSettings{
+	int maxVideoHeight;
+};
+struct DownloadVideo{
+	INT64 id;
+	WCHAR* url;
+};
+struct LoadVideo{
+	INT64 id;
+	WCHAR* absolutePath;
+};
 struct PreloadVideo{
 	WCHAR name[MAX_FILE_NAME_CHARS+1];
 	WCHAR fileExtension[MAX_FILE_EXTENSION_CHARS+1];
 	INT64 state;
 	int origin_type;
-	WCHAR* origin;
+	WCHAR* absolutePath;
+	WCHAR* url;
 };
-struct LoadVideo{
-	INT64 id;
-	WCHAR* origin;
-	int origin_type;
+struct PreloadVideoURL{
+	int originStartIdx;
+	int originEndIdx;
 };
 struct StreamVideoInfo{
 	INT64 file_size_bytes;
@@ -100,7 +125,8 @@ struct Video{
 	INT64 id;
 	char name[MAX_FILE_NAME_CHARS+1];
 	int origin_type;
-	char* origin;
+	char* absolute_path;
+	char* url;
 	char file_extension[MAX_FILE_EXTENSION_CHARS+1];
 	INT64 file_size_bytes;
 	INT64 duration_ms;
@@ -122,6 +148,11 @@ struct SetVideoMeta{
 	UINT cNotes;
 	UINT bName;
 	const char* name;
+};
+struct SetVideoFileInfo{
+	INT64 id;
+	WCHAR name[MAX_FILE_NAME_CHARS+1];
+	WCHAR fileExtension[MAX_FILE_EXTENSION_CHARS+1];
 };
 
 struct Note{
@@ -147,13 +178,14 @@ class VenceDB{
 		sqlite3* db = NULL;
 		int migrate();
 		int mapSQLiteErr(int errCode);
+		CRITICAL_SECTION* cs;
 		
 	public:
 	
 		VenceDB();
 		~VenceDB();
 
-		int init(DBSettings* dbSettings);
+		int init(DBSettings* dbSettings, bool migrate = true);
 		int getTagsById(INT64 id, TagEntity* tag);
 		int getTagsCount(INT64* cTags);
 		int insertTags(TagEntityInsert* tag, INT64* insertedId);
@@ -164,10 +196,20 @@ class VenceDB{
 		int searchTagsByName(const char* name, TagEntity** te, INT64* cTags);
 		int tagExists(const char* tag);
 
+		int saveVideoTask(TaskData* td, INT64* updatedAt);
+		int getLoaderSettings(LoaderSettings* ls);
+		int getVideoToDownload(DownloadVideo* dv);
+		int getVideoToLoad(LoadVideo* lv);
+		int hasPendingTask(bool* hasPendingTask);
+		int setVideoPath(INT64 videoId, const WCHAR* path);
+		int deleteVideoById(INT64 videoId);
+		int setVideoFileInfo(SetVideoFileInfo* svfi);
 		int preloadVideo(PreloadVideo* pv);
+		int preloadVideosFromURL(PreloadVideoURL* pvu, int pushed, WCHAR* urls);
 		int updateVideoState(INT64 id, INT64 state, int error, INT64 error_code);
+		int updateVideoFileInfo(INT64 id, char name[], char extension[], INT64 bFileSize);
 		int getUploadingVideos(INT64* cVideos, Video** videosBuf);
-		int getVideosToPreload(INT64* cVideos, LoadVideo** lvb);
+		int hasVideoToDownload(bool* hasVideoToDownload);
 		int updateVideoSize(INT64 id, INT64 bSize);
 		int getVideoStreamInfo(INT64 id, StreamVideoInfo** svi);
 		int setVideoDuration(INT64 id, INT64 duration);
@@ -186,4 +228,5 @@ class VenceDB{
 
 		int getSettings(SettingsDBView* sdbv);
 		int updateSettings(SettingsDBView* sdbv);
+		int getMaxVideoResolution(int* maxVideoResolution);
 };

@@ -129,6 +129,8 @@ int WINAPI wWinMain(
 		}
 	}
 
+	api->setGdb(db);
+
 	SettingsController* settingsController = new SettingsController(db);
 	ReturnCodes venceStatus = settingsController->init();
 	if(venceStatus != VENCE_OK){

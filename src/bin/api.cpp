@@ -8,6 +8,14 @@
 #include "vence.version.hpp"
 #include <thread>
 #include <atomic>
+#pragma warning(push)
+#pragma warning(disable: 4996)
+#pragma warning(disable: 5054)
+#include <rapidjson/document.h>
+#include <rapidjson/error/en.h>
+#include <rapidjson/writer.h>
+#include <rapidjson/stringbuffer.h>
+#pragma warning(pop)
 
 static bool dragActive = false;
 static bool stop_preload = false;
@@ -30,6 +38,7 @@ std::atomic<bool> ffmpeg_downloading = false;
 std::atomic<bool> ffmpeg_cancelled = false;
 std::atomic<bool> ytdlp_downloading = false;
 std::atomic<bool> ytdlp_cancelled = false;
+std::atomic<bool> ytdlp_proc_working = false;
 
 VenceAPI::VenceAPI(){
 	Gapi = this;
@@ -63,7 +72,7 @@ void dpdtows(DOUBLE dNum, WCHAR* ws10buf){
 
 //Форсирует подгрузку загрузок из БД (для изменения статуса)
 void VenceAPI::orderUpdateUploads(){
-	this->postMessageJSON(L"{\"event\": \"uploadUpdateOrder\"}");
+	this->postMessageJSON(L"{\"event\": \"preloadSteady\"}");
 }
 void VenceAPI::sendVenceCode(int code){
 	std::wstring message = L"{\"event\": \"error\", \"errCode\": " + std::to_wstring(code) + L" }";
@@ -99,13 +108,13 @@ void VenceAPI::onFileDropW(const WCHAR* paths){
 	dragActive = false;
 	Gferret->HideOverlay();
 	this->postMessageJSON(L"{\"event\": \"drop\"}");
-	this->loader->handleDropFilesW(paths);
+	this->loader->handleFilesDropW(paths);
 }
 void VenceAPI::onFileDropA(const char* paths){
 	dragActive = false;
 	Gferret->HideOverlay();
 	this->postMessageJSON(L"{\"event\": \"drop\"}");
-	this->loader->handleDropFilesA(paths);
+	this->loader->handleFilesDropA(paths);
 }
 
 void onIntegrationDownloadProgress(INT64 downloaded, INT64 total, int integrationCode){
@@ -327,7 +336,37 @@ HRESULT setTrackUpload(WORD flags, DISPPARAMS* params, VARIANT* result){
 		return E_INVALIDARG;
 	}
 	bool isTrue = v.boolVal == VARIANT_TRUE;
-	track_upload = isTrue;
+	Gloader->setTrackUpload(isTrue);
+}
+
+HRESULT downloadVideosFromUrls(WORD flags, DISPPARAMS* params, VARIANT* result){
+	OutputDebugStringW(L"downloadVideosFromUrls call");
+
+	std::wstring out = L"params->cArgs == 0 : "; out += params->cArgs == 0 ? L"true" : L"false";
+	OutputDebugStringW(out.c_str());
+	out = L"params->rgvarg[0].vt != VT_BSTR : "; out += params->rgvarg[0].vt != VT_BSTR ? L"true" : L"false";
+	OutputDebugStringW(out.c_str());
+	if(params->cArgs == 0 || params->rgvarg[0].vt != VT_BSTR){
+		result->vt = VT_INT;
+		result->intVal = VENCE_BAD_INPUT;
+		return S_OK;
+	}
+
+	BSTR urls = params->rgvarg[0].bstrVal;
+	UINT urlsLen = SysStringLen(urls);
+
+	out = L"urls: ";
+	out += urls;
+	OutputDebugStringW(out.c_str());
+
+	out = L"urlsLen: " + std::to_wstring(urlsLen);
+	OutputDebugStringW(out.c_str());
+	
+	ReturnCodes rc = Gloader->handleInputURLs(urls, urlsLen);
+	
+	result->vt = VT_INT;
+	result->intVal = rc;
+	return S_OK;
 }
 
 HRESULT downloadFfmpeg(WORD flags, DISPPARAMS *params, VARIANT *result){
@@ -700,6 +739,116 @@ HRESULT downloadWhisper(WORD flags, DISPPARAMS* params, VARIANT* result){
 	return S_OK;
 }
 
+ReturnCodes VenceAPI::fillIntegrations(Integrations* integrationsInfo){
+
+	integrationsInfo->ffmpeg_state = INTEGRATION_NOT_INSTALLED;
+	integrationsInfo->ytdlp_state = INTEGRATION_NOT_INSTALLED;
+	integrationsInfo->whisper_state = INTEGRATION_NOT_INSTALLED;
+	integrationsInfo->ffmpeg_version[0] = '\0';
+	integrationsInfo->ytdlp_version[0] = '\0';
+	integrationsInfo->whisper_version[0] = '\0';
+
+	std::wstring path = cwd;
+	path += L"integrations";
+
+	if(!dirExists(path)){
+		return VENCE_OK;
+	}
+
+	std::wstring integrationFolderPath;
+	HANDLE hFile = INVALID_HANDLE_VALUE;
+	
+	integrationFolderPath = path + L"\\ffmpeg";
+	if(
+		dirExists(integrationFolderPath) &&
+		fileExists(integrationFolderPath + L"\\ffmpeg.exe") &&
+		fileExists(integrationFolderPath + L"\\ffprobe.exe") &&
+		fileExists(integrationFolderPath + L"\\version")
+	){	
+		integrationFolderPath += L"\\version";
+		hFile = CreateFileW(
+			integrationFolderPath.c_str(),
+			GENERIC_READ,
+			FILE_SHARE_READ,
+			NULL,
+			OPEN_EXISTING,
+			FILE_ATTRIBUTE_NORMAL,
+			NULL
+		);
+
+		if(hFile != INVALID_HANDLE_VALUE){
+			DWORD bRead = 0;
+			if(ReadFile(hFile, integrationsInfo->ffmpeg_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
+				integrationsInfo->ffmpeg_version[bRead] = '\0';
+				integrationsInfo->ffmpeg_state = INTEGRATION_INSTALLED;
+				CloseHandle(hFile);
+				hFile = INVALID_HANDLE_VALUE;
+			}
+		}
+	}
+	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
+
+	integrationFolderPath = path + L"\\ytdlp";
+	if(
+		dirExists(integrationFolderPath) &&
+		fileExists(integrationFolderPath + L"\\ytdlp.exe") &&
+		fileExists(integrationFolderPath + L"\\version")
+	){
+		integrationFolderPath += L"\\version";
+		hFile = CreateFileW(
+			integrationFolderPath.c_str(),
+			GENERIC_READ,
+			FILE_SHARE_READ,
+			NULL,
+			OPEN_EXISTING,
+			FILE_ATTRIBUTE_NORMAL,
+			NULL
+		);
+
+		if(hFile != INVALID_HANDLE_VALUE){
+			DWORD bRead = 0;
+			if(ReadFile(hFile, integrationsInfo->ytdlp_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
+				integrationsInfo->ytdlp_version[bRead] = '\0';
+				integrationsInfo->ytdlp_state = INTEGRATION_INSTALLED;
+				CloseHandle(hFile);
+				hFile = INVALID_HANDLE_VALUE;
+			}
+		}
+	}
+	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
+
+	integrationFolderPath = path + L"\\whisper";
+	if(
+		dirExists(integrationFolderPath) &&
+		fileExists(integrationFolderPath + L"\\whisper-cli.exe") &&
+		fileExists(integrationFolderPath + L"\\version")
+	){
+		integrationFolderPath += L"\\version";
+		hFile = CreateFileW(
+			integrationFolderPath.c_str(),
+			GENERIC_READ,
+			FILE_SHARE_READ,
+			NULL,
+			OPEN_EXISTING,
+			FILE_ATTRIBUTE_NORMAL,
+			NULL
+		);
+
+		if(hFile != INVALID_HANDLE_VALUE){
+			DWORD bRead = 0;
+			if(ReadFile(hFile, integrationsInfo->whisper_version, INTEGRATION_VERSION_MAX_CHARS-1, &bRead, NULL) && bRead != 0){
+				integrationsInfo->whisper_version[bRead] = '\0';
+				integrationsInfo->whisper_state = INTEGRATION_INSTALLED;
+				CloseHandle(hFile);
+				hFile = INVALID_HANDLE_VALUE;
+			}
+		}
+	}
+	if(hFile != INVALID_HANDLE_VALUE){CloseHandle(hFile);}
+	
+	return VENCE_OK;
+}
+
 bool VenceAPI::bind(FerretHost *ferretHost, Ferret *ferret) {
 	Gferret = ferret;
 	ferretHost->Bind(L"handleDrag", handleDrag);
@@ -711,6 +860,7 @@ bool VenceAPI::bind(FerretHost *ferretHost, Ferret *ferret) {
 	ferretHost->Bind(L"downloadYtdlp", downloadYtdlp);
 	ferretHost->Bind(L"deleteYtdlp", deleteYtdlp);
 	ferretHost->Bind(L"cancelYtdlp", cancelYtdlp);
+	ferretHost->Bind(L"downloadVideosFromUrls", downloadVideosFromUrls);
 	return true;
 }
 
@@ -720,6 +870,9 @@ void VenceAPI::setLoaderPtr(VenceLoader* loader){
 }
 void VenceAPI::setMainHWND(HWND hwnd){
 	g_hMainWnd = hwnd;
+}
+void VenceAPI::setGdb(VenceDB* db){
+	Gdb = db;
 }
 bool VenceAPI::init(){
 	
