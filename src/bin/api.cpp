@@ -72,7 +72,7 @@ void dpdtows(DOUBLE dNum, WCHAR* ws10buf){
 
 //Форсирует подгрузку загрузок из БД (для изменения статуса)
 void VenceAPI::orderUpdateUploads(){
-	this->postMessageJSON(L"{\"event\": \"preloadSteady\"}");
+	this->postMessageJSON(L"{\"event\": \"updateUploadsOrder\"}");
 }
 void VenceAPI::sendVenceCode(int code){
 	std::wstring message = L"{\"event\": \"error\", \"errCode\": " + std::to_wstring(code) + L" }";
