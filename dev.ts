@@ -1,120 +1,296 @@
-import { spawn } from 'node:child_process';
+import type { Subprocess } from 'bun';
 import path from 'node:path';
+import { mkdirSync } from 'node:fs';
 
-function spawnVite(){
-	return Bun.spawn(['npm', 'run', 'dev'], {
-		cwd: 'src/gui/src',
-		stdout: 'pipe',
-		stderr: 'pipe'
-	});
+const colors = {
+  reset: '\x1b[0m',
+  yellow: '\x1b[33m',
+  red: '\x1b[31m',
+  green: '\x1b[32m',
+  cyan: '\x1b[36m',
+};
+
+// Безопасное убийство дерева процессов в Windows
+function killProcessTree(proc: Subprocess | null) {
+  if (!proc || proc.exitCode !== null) return;
+  try {
+    Bun.spawnSync(['taskkill', '/pid', String(proc.pid), '/f', '/t'], {
+      stdout: 'ignore',
+      stderr: 'ignore',
+    });
+  } catch {
+    proc.kill();
+  }
 }
 
-async function pipeViteLogs(stream: ReadableStream<Uint8Array>) {
+class DevDashboard {
+  // Vite
+  viteProc: Subprocess | null = null;
+  viteStatus = 'Запуск...';
+  viteLogs: string[] = [];
+
+  // C++ Build
+  buildStatus = 'Ожидание команды';
+  buildOutput: string[] = [];
+
+  // C++ App (vence.exe)
+  appProc: Subprocess | null = null;
+  appStatus = 'Остановлен';
+  appLogs: string[] = [];
+
+  // Ввод пользователя
+  inputBuffer = '';
+  private isDrawing = false;
+
+  // Проверка, жив ли процесс vence.exe прямо сейчас
+  isAppRunning(): boolean {
+    return this.appProc !== null && this.appProc.exitCode === null;
+  }
+
+  draw() {
+    if (this.isDrawing) return;
+    this.isDrawing = true;
+
+    const appPidStr = this.isAppRunning() ? ` (PID: ${this.appProc!.pid})` : '';
+
+    const frame = [
+      '\x1b[2J\x1b[H', // Очистка экрана и возврат курсора в начало
+      `${colors.cyan}=== VITE SERVER [${this.viteStatus}] ===${colors.reset}`,
+      ...this.viteLogs.slice(-5),
+
+      `\n${colors.cyan}=== VENCE.EXE [${this.appStatus}${appPidStr}] ===${colors.reset}`,
+      ...this.appLogs.slice(-5),
+
+      `\n${colors.cyan}=== C++ BUILD [${this.buildStatus}] ===${colors.reset}`,
+      ...this.buildOutput.slice(-15),
+
+      '\n--------------------------------------------------',
+      'Команды: run | stop | build | clear | exit',
+      `> ${this.inputBuffer}`,
+    ].join('\n');
+
+    process.stdout.write(frame);
+    this.isDrawing = false;
+  }
+}
+
+const ui = new DevDashboard();
+
+// Страховка: при выходе из скрипта убиваем и Vite, и vence.exe
+function cleanup() {
+  killProcessTree(ui.appProc);
+  killProcessTree(ui.viteProc);
+}
+process.on('exit', cleanup);
+process.on('SIGINT', () => {
+  cleanup();
+  process.exit(0);
+});
+
+// Читалка потоков для фоновых процессов (Vite и vence.exe)
+async function pipeStreamToArray(
+  stream: ReadableStream<Uint8Array>,
+  targetArray: string[],
+  maxLines = 50
+) {
   const decoder = new TextDecoder();
   for await (const chunk of stream) {
-    const text = decoder.decode(chunk);
-    // \r — в начало строки, \x1b[K — стереть всё до конца строки (убирает старую "> ")
-    process.stdout.write(`\r\x1b[K${text}`);
-    // Если сообщение Vite закончилось переносом строки, рисуем стрелку заново
-    if (text.endsWith('\n')) {
-      process.stdout.write('> ');
+    const lines = decoder.decode(chunk).split(/\r?\n/).filter(Boolean);
+    if (lines.length > 0) {
+      targetArray.push(...lines);
+      if (targetArray.length > maxLines) {
+        targetArray.splice(0, targetArray.length - maxLines);
+      }
+      ui.draw();
     }
   }
 }
 
-const colors = {
-	reset: '\x1b[0m',
-	yellow: '\x1b[33m',
-	red: '\x1b[31m',
-	green: '\x1b[32m',
-	gray: '\x1b[90m',
-};
+// --- 1. Запуск Vite ---
+function startVite() {
+  const proc = Bun.spawn(['npm', 'run', 'dev'], {
+    cwd: 'src/gui/src',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
 
-async function build() {
-	console.log('\n[BUILD] Запуск сборки C++...');
+  ui.viteProc = proc;
+  ui.viteStatus = `${colors.green}Работает${colors.reset}`;
+  ui.draw();
 
-	const build = Bun.spawn(['cmd', '/c', 'build.bat'], {
-		cwd: 'src/bin',
-		stdout: 'pipe', // Перехватываем стандартный вывод
-		stderr: 'pipe', // Перехватываем поток ошибок
-	});
+  pipeStreamToArray(proc.stdout, ui.viteLogs);
+  pipeStreamToArray(proc.stderr, ui.viteLogs);
 
-	// Параллельно читаем оба потока до конца и дожидаемся завершения процесса
-	const [stdoutText, stderrText, exitCode] = await Promise.all([
-		new Response(build.stdout).text(),
-		new Response(build.stderr).text(),
-		build.exited,
-	]);
-
-	// Объединяем весь вывод и режем на строки (MSVC пишет всё в stdout, GCC/Clang — в stderr)
-	const fullOutput = `${stdoutText}\n${stderrText}`;
-	const lines = fullOutput.split(/\r?\n/);
-
-	const warnings: string[] = [];
-	const errors: string[] = [];
-
-	for (const line of lines) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-
-		// Регулярки подходят для MSVC (warning C1234 / error C1234), GCC/Clang (warning: / error:) и линковщика (LNK)
-		if (/\bwarning\b/i.test(trimmed)) {
-			warnings.push(trimmed);
-		} else if (/\b(error|fatal error|LNK\d+)\b/i.test(trimmed)) {
-			errors.push(trimmed);
-		}
-	}
-
-	// 1. Выводим варнинги желтым (или закомментируйте этот блок, чтобы полностью их скрыть)
-	if (warnings.length > 0) {
-		console.log(`\n${colors.yellow}=== WARNINGS (${warnings.length}) ===${colors.reset}`);
-		for (const w of warnings) {
-			console.log(`${colors.yellow}${w}${colors.reset}`);
-		}
-	}
-
-	// 2. Выводим ошибки красным в самом конце
-	if (errors.length > 0) {
-		console.log(`\n${colors.red}=== ERRORS (${errors.length}) ===${colors.reset}`);
-		for (const e of errors) {
-			console.log(`${colors.red}${e}${colors.reset}`);
-		}
-	}
-
-	// Итоговый статус
-	if (exitCode === 0 && errors.length === 0) {
-		console.log(`\n${colors.green}[BUILD] Успешно собрано (код 0)${colors.reset}\n`);
-	} else {
-		console.log(`\n${colors.red}[BUILD] Сборка провалена с кодом: ${exitCode}${colors.reset}\n`);
-	}
+  proc.exited.then((code) => {
+    ui.viteStatus = `${colors.red}Упал (код ${code})${colors.reset}`;
+    ui.draw();
+  });
 }
 
-async function main(){
+// --- 2. Запуск / Перезапуск vence.exe ---
+function startApp() {
+  // Если уже запущен — сначала гасим старый экземпляр
+  if (ui.isAppRunning()) {
+    killProcessTree(ui.appProc);
+  }
 
-	const viteProc = spawnVite();
-	
-	pipeViteLogs(viteProc.stdout);
-	pipeViteLogs(viteProc.stderr);
+  const exePath = path.resolve('src', 'bin', 'dist', 'vence.exe');
+  const exeDir = path.dirname(exePath);
 
-	process.on('exit', () => viteProc.kill());
+  ui.appLogs = [];
+  try {
+    const proc = Bun.spawn([exePath], {
+      cwd: exeDir, // Запускаем в папке с exe, чтобы он видел свои конфиги/ресурсы рядом
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
 
-	process.stdout.write('> ');
+    ui.appProc = proc;
+    ui.appStatus = `${colors.green}Активен${colors.reset}`;
+    ui.draw();
 
-	for await (const line of console) {
-		const cmd = line.trim().toLowerCase();
+    pipeStreamToArray(proc.stdout, ui.appLogs);
+    pipeStreamToArray(proc.stderr, ui.appLogs);
 
-		if (cmd === 'build') {
-			await build();
-		} else if (cmd === 'exit') {
-			console.log('Завершение работы...');
-			process.exit(0);
-		} else if (cmd !== '') {
-			console.log(`Неизвестная команда: "${cmd}". Доступно: build, exit`);
-		}
-
-		// Снова выводим стрелочку для следующей команды
-		process.stdout.write('> ');
-	}
-
+    // Следим, если vence.exe закроется сам или упадет
+    proc.exited.then((code) => {
+      // Меняем статус только если это всё еще текущий процесс, а не убитый при перезапуске
+      if (ui.appProc === proc) {
+        ui.appProc = null;
+        ui.appStatus =
+          code === 0
+            ? 'Завершен (код 0)'
+            : `${colors.red}Завершен с ошибкой (${code})${colors.reset}`;
+        ui.draw();
+      }
+    });
+  } catch (err) {
+    ui.appProc = null;
+    ui.appStatus = `${colors.red}Ошибка запуска (файл не найден?)${colors.reset}`;
+    ui.draw();
+  }
 }
-main();
+
+function stopApp() {
+  if (ui.isAppRunning()) {
+    killProcessTree(ui.appProc);
+    ui.appProc = null;
+    ui.appStatus = 'Остановлен вручную';
+    ui.draw();
+  }
+}
+
+// --- 3. Сборка C++ с умным перезапуском ---
+async function runBuild() {
+  // Запоминаем, работал ли vence.exe до начала сборки
+  const wasRunning = ui.isAppRunning();
+
+  if (wasRunning) {
+    ui.appStatus = `${colors.yellow}Остановлен на время сборки...${colors.reset}`;
+    killProcessTree(ui.appProc);
+    ui.appProc = null;
+  }
+
+  ui.buildStatus = `${colors.yellow}Сборка...${colors.reset}`;
+  ui.buildOutput = [];
+  ui.draw();
+
+  const proc = Bun.spawn(['cmd', '/c', 'build.bat'], {
+	cwd: 'src/bin',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  const [out, err, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+
+  const lines = `${out}\n${err}`.split(/\r?\n/);
+  const warnings: string[] = [];
+  const errors: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+
+    if (/\bwarning\b/i.test(trimmed)) {
+      warnings.push(`${colors.yellow}${trimmed}${colors.reset}`);
+    } else if (/\b(error|fatal error|LNK\d+)\b/i.test(trimmed)) {
+      errors.push(`${colors.red}${trimmed}${colors.reset}`);
+    }
+  }
+
+  ui.buildOutput = [...warnings, ...errors];
+
+  const isSuccess = code === 0 && errors.length === 0;
+  ui.buildStatus = isSuccess
+    ? `${colors.green}Успешно (варнингов: ${warnings.length})${colors.reset}`
+    : `${colors.red}Ошибка сборки (код ${code})${colors.reset}`;
+
+  // Если до сборки приложение работало и компиляция прошла без ошибок — перезапускаем!
+  if (wasRunning) {
+    if (isSuccess) {
+      startApp();
+    } else {
+      ui.appStatus = `${colors.red}Не запущен (ошибка сборки)${colors.reset}`;
+    }
+  }
+
+  ui.draw();
+}
+
+// --- 4. Обработка клавиатуры ---
+process.stdin.setRawMode(true);
+process.stdin.resume();
+process.stdin.setEncoding('utf8');
+
+process.stdin.on('data', (key: string) => {
+  // Ctrl+C
+  if (key === '\u0003') {
+    cleanup();
+    process.exit(0);
+  }
+
+  // Enter
+  if (key === '\r' || key === '\n') {
+    const cmd = ui.inputBuffer.trim().toLowerCase();
+    ui.inputBuffer = '';
+
+    if (cmd === 'run') {
+      startApp();
+    } else if (cmd === 'stop') {
+      stopApp();
+    } else if (cmd === 'build') {
+      runBuild();
+    } else if (cmd === 'clear') {
+      ui.viteLogs = [];
+      ui.appLogs = [];
+      ui.buildOutput = [];
+    } else if (cmd === 'exit') {
+      cleanup();
+      process.exit(0);
+    }
+
+    ui.draw();
+    return;
+  }
+
+  // Backspace
+  if (key === '\u007f' || key === '\b') {
+    ui.inputBuffer = ui.inputBuffer.slice(0, -1);
+    ui.draw();
+    return;
+  }
+
+  // Игнорируем управляющие последовательности (стрелочки и т.д.)
+  if (key.startsWith('\x1b')) return;
+
+  ui.inputBuffer += key;
+  ui.draw();
+});
+
+// Старт
+ui.draw();
+startVite();
