@@ -340,12 +340,6 @@ HRESULT setTrackUpload(WORD flags, DISPPARAMS* params, VARIANT* result){
 }
 
 HRESULT downloadVideosFromUrls(WORD flags, DISPPARAMS* params, VARIANT* result){
-	OutputDebugStringW(L"downloadVideosFromUrls call");
-
-	std::wstring out = L"params->cArgs == 0 : "; out += params->cArgs == 0 ? L"true" : L"false";
-	OutputDebugStringW(out.c_str());
-	out = L"params->rgvarg[0].vt != VT_BSTR : "; out += params->rgvarg[0].vt != VT_BSTR ? L"true" : L"false";
-	OutputDebugStringW(out.c_str());
 	if(params->cArgs == 0 || params->rgvarg[0].vt != VT_BSTR){
 		result->vt = VT_INT;
 		result->intVal = VENCE_BAD_INPUT;
@@ -355,14 +349,23 @@ HRESULT downloadVideosFromUrls(WORD flags, DISPPARAMS* params, VARIANT* result){
 	BSTR urls = params->rgvarg[0].bstrVal;
 	UINT urlsLen = SysStringLen(urls);
 
-	out = L"urls: ";
-	out += urls;
-	OutputDebugStringW(out.c_str());
-
-	out = L"urlsLen: " + std::to_wstring(urlsLen);
-	OutputDebugStringW(out.c_str());
-	
 	ReturnCodes rc = Gloader->handleInputURLs(urls, urlsLen);
+	
+	result->vt = VT_INT;
+	result->intVal = rc;
+	return S_OK;
+}
+HRESULT downloadVideosFromPaths(WORD flags, DISPPARAMS* params, VARIANT* result){
+	if(params->cArgs == 0 || params->rgvarg[0].vt != VT_BSTR){
+		result->vt = VT_INT;
+		result->intVal = VENCE_BAD_INPUT;
+		return S_OK;
+	}
+
+	BSTR urls = params->rgvarg[0].bstrVal;
+	UINT urlsLen = SysStringLen(urls);
+	
+	ReturnCodes rc = Gloader->handleInputPaths(urls, urlsLen);
 	
 	result->vt = VT_INT;
 	result->intVal = rc;
@@ -861,6 +864,7 @@ bool VenceAPI::bind(FerretHost *ferretHost, Ferret *ferret) {
 	ferretHost->Bind(L"deleteYtdlp", deleteYtdlp);
 	ferretHost->Bind(L"cancelYtdlp", cancelYtdlp);
 	ferretHost->Bind(L"downloadVideosFromUrls", downloadVideosFromUrls);
+	ferretHost->Bind(L"downloadVideosFromPaths", downloadVideosFromPaths);
 	return true;
 }
 

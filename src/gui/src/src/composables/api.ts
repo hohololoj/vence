@@ -131,6 +131,7 @@ declare global {
 		cancelYtdlp: () => Promise<void>;
 		downloadWhisper: () => Promise<boolean>;
 		downloadVideosFromUrls: (doubleNullTerminatedUrls: string) => Promise<VenceError>;
+		downloadVideosFromPaths: (doubleNullTerminatedPaths: string) => Promise<VenceError>;
 	}
 
 	interface IWV2 {
@@ -819,6 +820,9 @@ export class API{
 	}
 	async loadVideosFromURLs(doubleNullTerminatedUrls: string):Promise<VenceError>{
 		return await this.ferret.downloadVideosFromUrls(doubleNullTerminatedUrls);
+	}
+	async loadVideosFromPaths(doubleNullTerminatedPaths: string): Promise<VenceError>{
+		return await this.ferret.downloadVideosFromPaths(doubleNullTerminatedPaths);
 	}
 
 	async getNote(id: number | string): Promise<GetNoteResponse>{

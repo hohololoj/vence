@@ -537,13 +537,16 @@ export class LoaderController{
 		const urlsDoubleNullTerminated = cleanUrls.length > 0
 			? cleanUrls.join('\n') + '\n\n'
 			: '\n\n';
-		
-		
-		console.log('urls: ', JSON.stringify(urlsDoubleNullTerminated));
-		console.log('paths: ', paths);
+
+		const cleanPaths = paths
+			.map(pathObj => pathObj.value.trim())
+			.filter(path => path.length > 0);
+		const pathsDoubleNullTerminated = cleanPaths.length > 0
+			? cleanPaths.join('\n') + '\n\n'
+			: '\n\n';
 
 		await this.api.loadVideosFromURLs(urlsDoubleNullTerminated);
-		
+		await this.api.loadVideosFromPaths(pathsDoubleNullTerminated);
 		
 	}
 

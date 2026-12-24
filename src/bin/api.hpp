@@ -25,6 +25,7 @@ HRESULT handleOpenFileDialog(WORD flags, DISPPARAMS* params, VARIANT* result);
 HRESULT setTrackUpload(WORD flags, DISPPARAMS* params, VARIANT* result);
 
 HRESULT downloadVideosFromUrls(WORD flags, DISPPARAMS* params, VARIANT* result);
+HRESULT downloadVideosFromPaths(WORD flags, DISPPARAMS* params, VARIANT* result);
 
 HRESULT downloadFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result);
 HRESULT deleteFfmpeg(WORD flags, DISPPARAMS* params, VARIANT* result);
