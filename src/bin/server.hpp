@@ -59,6 +59,7 @@ class VenceServer{
 		std::string getMimeType(const std::string& ext);
 
 		void getUploadingVideos(const httplib::Request& req, httplib::Response& res);
+		void getErrorVideos(const httplib::Request& req, httplib::Response& res);
 		void getVideoStream(const httplib::Request& req, httplib::Response& res);
 		void setVideoDuration(const httplib::Request& req, httplib::Response& res);
 		void setVideoPreview(const httplib::Request& req, httplib::Response& res);

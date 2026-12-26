@@ -1,6 +1,6 @@
 import { reactive } from "vue";
 import { TLDS } from "../util/TLDSet";
-import { VenceError, VideoStates, type API, type NewUploadTask, type Tag, type UpdateUploadVideoData, type UpdateVideo, type Video, type VideoID } from "./api";
+import { Origins, VenceError, VideoStates, type API, type NewUploadTask, type Tag, type UpdateUploadVideoData, type UpdateVideo, type Video, type VideoID } from "./api";
 import type { ComposerType } from "./composer";
 import type { ErrorController } from "./errorController";
 import { ScreensList, type UIController } from "./uiController";
@@ -16,6 +16,7 @@ interface LoaderState{
 	searchbarValue: string;
 	validationState: ValidationState;
 	uploadVideos: Record<VideoID, LoaderVideo>;
+	errorVideos: Record<VideoID, Video>;
 }
 
 export interface LoaderVideo extends Video{
@@ -86,8 +87,10 @@ export class LoaderController{
 			searchbarValue: '',
 			validationState: ValidationState.EMPTY,
 			uploadVideos: {},
+			errorVideos: {},
 		})
 		this.updateUploadsList();
+		this.updateErrorsList();
 		this.api.registerUpdateUploadCallback(this.updateUploadsCallback);
 		this.api.registerUpdateLoadingStatusCallback(this.updateLoadingProgress);
 		this.api.registerUpdateVideoStateCallback(this.updateVideoState);
@@ -108,6 +111,7 @@ export class LoaderController{
 		if(this.state.uploadVideos[task.id] != undefined){return;}
 		const newLoaderVideo: LoaderVideo = {
 			progress_percents: 0,
+			origin_type: task.origin_type,
 			cEnd: null,
 			codec: 0,
 			countPoints: null,
@@ -122,6 +126,8 @@ export class LoaderController{
 			has_preview: false,
 			is_encrypted: false,
 			name: task.name,
+			url: '',
+			absolute_path: '',
 			recode_recommended: false,
 			speed: null,
 			speedPoints: null,
@@ -157,6 +163,18 @@ export class LoaderController{
 		});
 		this.state.uploadVideos = videos as unknown as Record<VideoID, LoaderVideo>;
 	}
+	private updateErrorsList = async () => {
+		const res = await this.api.getErrorVideos();
+		if(!res.status){
+			const errRes = this.errorController.getErrText(res.errCode);
+			if(errRes.show){
+				this.notificationController.showErrorNotification(errRes.text);
+			}
+			return;
+		}
+		Object.assign(this.state.errorVideos, res.videos);
+		console.log('state.errorVideos: ', this.state.errorVideos);
+	}
 	private updateLoadingProgress = (id: VideoID, percents: number) => {
 		const video = this.state.uploadVideos[id];
 		if(video){
@@ -168,8 +186,10 @@ export class LoaderController{
 	}
 	private updateVideoState = (updateVideo: UpdateVideo) => {
 		if(updateVideo.error){
+			const cpy = this.state.uploadVideos[updateVideo.id];
+			Object.assign(cpy, updateVideo)
 			delete this.state.uploadVideos[`${updateVideo.id}`];
-			//TODO: Дописать когда ошибочные будут в стейте
+			this.state.errorVideos[updateVideo.id] = cpy;
 		}
 		else{
 			const video = this.state.uploadVideos[`${updateVideo.id}`];
@@ -700,7 +720,7 @@ export class LoaderController{
 	getLoaderState(): Readonly<LoaderState>{
 		return this.state;
 	}
-	getProgressStatus(video: LoaderVideo){
+	getProgressStatus(video: Video){
 		if(video.error){
 			return "error";
 		}
@@ -712,7 +732,7 @@ export class LoaderController{
 		}
 		
 	}
-	getProgressStatusText(video: LoaderVideo){
+	getProgressStatusText(video: Video){
 		return this.errorController.getVideoStatusText(video.state);
 	}
 	getPreviewPickerTask(){

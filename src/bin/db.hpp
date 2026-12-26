@@ -209,6 +209,7 @@ class VenceDB{
 		int updateVideoState(INT64 id, INT64 state, int error, INT64 error_code);
 		int updateVideoFileInfo(INT64 id, char name[], char extension[], INT64 bFileSize);
 		int getUploadingVideos(INT64* cVideos, Video** videosBuf);
+		int getErrorVideos(INT64* cVideos, BYTE** buf);
 		int hasVideoToDownload(bool* hasVideoToDownload);
 		int updateVideoSize(INT64 id, INT64 bSize);
 		int getVideoStreamInfo(INT64 id, StreamVideoInfo** svi);

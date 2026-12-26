@@ -8,12 +8,13 @@ const loaderState = loaderController.getLoaderState();
 </script>
 
 <template>
-	<div class="loader-content">
+	<div class="loader-content" v-if="Object.keys(loaderState.uploadVideos).length + Object.keys(loaderState.errorVideos).length > 0">
 		<div class="loader-content__loadings">
 			<LoaderContentItem v-for="(video, id) in loaderState.uploadVideos" :video="video" :id="id"/>
 		</div>
-		<div class="loader-content__errors">
+		<div class="loader-content__errors" v-if="Object.keys(loaderState.errorVideos).length != 0">
 			<h2 class="loader-content__errors__title">Ошибки</h2>
+			<LoaderContentItem v-for="(video, id) in loaderState.errorVideos" :video="video" :id="id"/>
 		</div>
 	</div>
 </template>

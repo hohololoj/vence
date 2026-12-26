@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { VideoStates, type VideoID } from "../composables/api.ts";
+import { Origins, VideoStates, type Video, type VideoID } from "../composables/api.ts";
 import { composer } from "../composables/composer.ts";
 import type { LoaderVideo } from "../composables/loaderController.ts";
 import IconDelete from "../icons/icon-delete.vue";
@@ -16,11 +16,10 @@ import IconButton from "./iconButton.vue";
 import ProgressBar from "./progressBar.vue";
 
 	interface LoaderItemProps{
-		video: LoaderVideo;
+		video: Video & Partial<LoaderVideo>;
 		id: VideoID;
 	}
 	const props = defineProps<LoaderItemProps>();
-	console.log('props.video: ', props.video);
 	
 	const loaderController = composer.loaderController;
 	
@@ -82,7 +81,7 @@ import ProgressBar from "./progressBar.vue";
 				<IconButton :hint="'Отменить загрузку'"><IconExit/></IconButton>
 			</div>
 			<!-- TODO: ошибка загрузки которая может быть исправлена повтором, отразить в VideoState или error_type -->
-			<div class="loader-content-item__actions-container__item actions-container__item-regular" v-if="props.video.error">
+			<div class="loader-content-item__actions-container__item actions-container__item-regular" v-if="props.video.error && props.video.origin_type == Origins.URL">
 				<IconButton :hint="'Загрузить заново'"><IconRestart/></IconButton>
 			</div>
 			<div class="loader-content-item__actions-container__item actions-container__item-danger" v-if="props.video.error">

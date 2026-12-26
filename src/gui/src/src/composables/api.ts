@@ -201,6 +201,7 @@ export interface NewUploadTask{
 	name: string;
 	state: VideoStates;
 	updatedAt: number;
+	origin_type: Origins;
 }
 interface OrderPushNewUploadTaskEvent{
 	event: 'orderPushNewUploadTask';
@@ -280,9 +281,17 @@ interface SearchTagsServerResponseFail{
 }
 export type SearchTagsServerResponse = SearchTagsServerResponseSuccess | SearchTagsServerResponseFail;
 
+export const enum Origins{
+	FILE = 1,
+	URL = 2
+}
+
 //Video
 export interface Video{
+	origin_type: Origins;
 	name: string;
+	url: string;
+	absolute_path: string;
 	file_extension: string;
 	file_size_bytes: number;
 	has_preview: boolean;
@@ -315,6 +324,7 @@ export type VideoID = string;
 export type NoteID = string;
 export type TagID = string;
 type VideosServerResponse = Record<VideoID, Video>;
+type ErrorVideosResponse = WithSuccessData<{videos: VideosServerResponse}>;
 interface UpdateVideoFieldGeneralSuccess{
 	status: true;
 }
@@ -700,6 +710,13 @@ export class API{
 				return {};
 			}
 		}
+	}
+	async getErrorVideos(): Promise<ErrorVideosResponse>{
+		const res = await fetch('/videos?error');
+
+		const json = await this.unwrapRes<ErrorVideosResponse>(res);
+		if(json == null){return this.unknownError()}
+		return json;
 	}
 	async setVideoDuration(id: VideoID, duration: number){
 		const iid = Number(id);

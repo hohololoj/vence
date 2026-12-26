@@ -44,6 +44,8 @@ void VenceLoader::orderPushNewUploadTask(TaskData* td, INT64 updatedAt){
 	message += std::to_wstring(td->videoId);
 	message += L", \"name\": \"Untitled\", \"state\": ";
 	message += std::to_wstring(td->state);
+	message += L", \"origin_type\": ";
+	message += std::to_wstring(td->originType);
 	message += L", \"updatedAt\": ";
 	message += std::to_wstring(updatedAt);
 	message += L"}}";

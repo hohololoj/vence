@@ -619,6 +619,132 @@ void VenceServer::getUploadingVideos(const httplib::Request& req, httplib::Respo
 	res.status = 200;
 	res.set_content(jsonStr, "application/json");
 }
+void VenceServer::getErrorVideos(const httplib::Request& req, httplib::Response& res){
+	BYTE* buf = NULL;
+	INT64 cVideos = 0;
+	int status = this->db->getErrorVideos(&cVideos, &buf);
+	if(status != DB_OK){
+		setResFailCode(res, 500, mapDBCodes(status));
+		return;
+	}
+	if(cVideos == 0){
+		res.status = 200;
+		res.set_content("{\"status\": true, \"videos\": {}}", "application/json");
+		if(buf){free(buf);}
+		return;
+	}
+
+	Video* v;
+	INT64 idx = 0;
+
+	std::string jsonStr;
+	jsonStr.reserve(1024);
+	jsonStr += "{\"status\": true, \"videos\": {";
+
+	std::string bufStr;
+
+	for(INT64 i = 0; i < cVideos; i++){
+		if(i > 0){jsonStr += ",";}
+		v = (Video*)(buf + idx);
+		idx += sizeof(Video);
+
+		int bUrl = *((int*)(buf+idx));
+		int bAbsolutePath = *((int*)(buf+idx+sizeof(int)));
+		idx += 2*sizeof(int);
+
+		const char* url = (const char*)buf + idx;
+		const char* absolutePath = (const char*)buf + idx + 1 + bUrl;
+
+		idx += (bUrl + bAbsolutePath + 2);
+		idx = (idx + 7) & ~7;
+
+		jsonStr += "\"";
+		jsonStr += std::to_string(v->id);
+
+		bufStr.clear();
+		bufStr += v->name;
+		ReturnCodes rc = escJson(bufStr);
+		if(rc != VENCE_OK){
+			free(buf);
+			setResFailCode(res, 500, rc);
+			return;
+		}
+
+		jsonStr += "\": {\"name\": \"";
+		jsonStr += bufStr;
+
+		jsonStr += "\",\"origin_type\": ";
+		jsonStr += std::to_string(v->origin_type);
+
+		bufStr.clear();
+		bufStr.assign(url, bUrl);
+		rc = escJson(bufStr);
+		if(rc != VENCE_OK){
+			free(buf);
+			setResFailCode(res, 500, rc);
+			return;
+		}
+
+		jsonStr += ", \"url\": \"";
+		jsonStr += bufStr;
+
+		bufStr.clear();
+		bufStr.assign(absolutePath, bAbsolutePath);
+		rc = escJson(bufStr);
+		if(rc != VENCE_OK){
+			free(buf);
+			setResFailCode(res, 500, rc);
+			return;
+		}
+
+		jsonStr += "\", \"absolute_path\": \"";
+		jsonStr += bufStr;
+		
+		jsonStr += "\", \"file_extension\": \"";
+		jsonStr += v->file_extension;
+
+		jsonStr += "\", \"file_size_bytes\": ";
+		jsonStr += std::to_string(v->file_size_bytes);
+
+		jsonStr += ", \"has_preview\": ";
+		jsonStr += v->has_preview == TRUE ? "true" : "false";
+
+		jsonStr += ", \"has_meta\": ";
+		jsonStr += v->has_meta == TRUE ? "true" : "false";
+
+		jsonStr += ", \"duration_ms\": ";
+		jsonStr += std::to_string(v->duration_ms);
+
+		jsonStr += ", \"state\": ";
+		jsonStr += std::to_string(v->state);
+
+		jsonStr += ", \"error\": ";
+		jsonStr += v->error == TRUE ? "true" : "false";
+
+		jsonStr += ", \"error_type\": ";
+		jsonStr += std::to_string(v->error_type);
+
+		jsonStr += ", \"codec\": ";
+		jsonStr += std::to_string(v->codec);
+		
+		jsonStr += ", \"recode_recommended\": ";
+		jsonStr += v->recode_recommended == TRUE ? "true" : "false";
+
+		jsonStr += ", \"is_encrypted\": ";
+		jsonStr += v->is_encrypted == TRUE ? "true" : "false";
+
+		jsonStr += ", \"updated_at\": ";
+		jsonStr += std::to_string(v->updated_at);
+
+		jsonStr += "}";
+	}
+	jsonStr += "}}";
+
+	res.status = 200;
+	res.set_content(jsonStr, "application/json");
+	free(buf);
+	return;
+}
 void VenceServer::getVideoStream(const httplib::Request& req, httplib::Response& res){
 	const_cast<httplib::Request&>(req).ranges.clear();
 	if(cwd == NULL){
@@ -1889,6 +2015,9 @@ int VenceServer::startServer(){
 	this->server.Get("/videos", [this](const httplib::Request& req, httplib::Response& res){
 		if(req.has_param("uploading")){
 			this->getUploadingVideos(req, res);
+		}
+		if(req.has_param("error")){
+			this->getErrorVideos(req, res);
 		}
 	});
 

@@ -1243,6 +1243,142 @@ int VenceDB::getUploadingVideos(INT64* cVideos, Video** videosBuf){
 	LeaveCriticalSection(this->cs);
 	return DB_OK;
 }
+int VenceDB::getErrorVideos(INT64* cVideos, BYTE** gbuf){
+	EnterCriticalSection(this->cs);
+
+	*gbuf = NULL;
+	*cVideos = 0;
+
+	sqlite3_stmt* stmt = NULL;
+
+	INT64 count;
+	BYTE* buf = NULL; // {Video}[int bUrl][int bAbsolutePath][URL][ABSOLUTE PATH]
+	INT64 bufIdx = 0;
+	INT64 bufCap;
+
+	Video v;
+
+	int status = prepare(stmt, "SELECT COUNT(*) FROM Videos WHERE error = 1");
+
+	if(status != SQLITE_OK){
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+
+	if((status = sqlite3_step(stmt)) != SQLITE_ROW){
+		goto exit_fail;
+	}
+
+	count = sqlite3_column_int64(stmt, 0);
+	if(count == 0){goto exit;}
+
+	sqlite3_finalize(stmt);
+	stmt = NULL;
+	status = prepare(stmt, "SELECT id, name, origin_type, url, absolute_path, file_extension, file_size_bytes, has_preview, has_meta, duration_ms, state, error, error_type, codec, recode_recommended, is_encrypted, updated_at FROM Videos WHERE error = 1");
+	if(status != SQLITE_OK){
+		goto exit_fail;
+	}
+
+	bufCap = count*(sizeof(Video)+256+100);
+	buf = (BYTE*)malloc(bufCap);
+	if(buf == NULL){
+		status = SQLITE_NOMEM;
+		goto exit_fail;
+	}
+
+	while((status = sqlite3_step(stmt)) == SQLITE_ROW){
+
+		v.id = sqlite3_column_int64(stmt, 0);
+
+		const char* name = (const char*)sqlite3_column_text(stmt, 1);
+		int bName = sqlite3_column_bytes(stmt, 1);
+		memcpy(v.name, name, bName); //not null
+		v.name[bName] = '\0';
+
+		v.origin_type = sqlite3_column_int(stmt, 2);
+
+		const char* url = (const char*)sqlite3_column_text(stmt, 3);
+		int bUrl = sqlite3_column_bytes(stmt, 3);
+
+		const char* absolutePath = (const char*)sqlite3_column_text(stmt, 4);
+		int bAbsolutePath = sqlite3_column_bytes(stmt, 4);
+
+		const char* ext = (const char*)sqlite3_column_text(stmt, 5);
+		int bExt = sqlite3_column_bytes(stmt, 5);
+		memcpy(v.file_extension, ext, bExt);//not null
+		v.file_extension[bExt] = '\0';
+
+		v.file_size_bytes = sqlite3_column_int64(stmt, 6);
+		v.has_preview = sqlite3_column_int(stmt, 7);
+		v.has_meta = sqlite3_column_int(stmt, 8);
+		v.duration_ms = sqlite3_column_int64(stmt, 9);
+		v.state = sqlite3_column_int(stmt, 10);
+		v.error = sqlite3_column_int(stmt, 11);
+		v.error_type = sqlite3_column_int(stmt, 12);
+		v.codec = sqlite3_column_int(stmt, 13);
+		v.recode_recommended = sqlite3_column_int(stmt, 14);
+		v.is_encrypted = sqlite3_column_int(stmt, 15);
+		v.updated_at = sqlite3_column_int64(stmt, 16)*1000;
+
+		INT64 need = sizeof(Video) + bUrl + bAbsolutePath + 2 + sizeof(int)*2;
+		if(bufCap - need < bufIdx){
+			BYTE* newBuf = (BYTE*)realloc(buf, bufCap*2);
+			if(newBuf == NULL){
+				status = SQLITE_NOMEM;
+				goto exit_free;
+			}
+			buf = newBuf;
+			bufCap *= 2;
+		}
+
+		memcpy(buf+bufIdx, &v, sizeof(Video));
+		
+		INT64 strIndex = bufIdx + sizeof(Video) + sizeof(int)*2;
+
+		memcpy(buf+bufIdx+sizeof(Video), (BYTE*)&bUrl, sizeof(int));
+		memcpy(buf+strIndex-sizeof(int), (BYTE*)&bAbsolutePath, sizeof(int));
+
+		if(url && bUrl){memcpy(buf+strIndex, url, bUrl);}
+		buf[strIndex+bUrl] = '\0';
+		strIndex += bUrl + 1;
+
+		if(absolutePath && bAbsolutePath){memcpy(buf+strIndex, absolutePath, bAbsolutePath);}
+		buf[strIndex+bAbsolutePath] = '\0';
+		bufIdx = strIndex + bAbsolutePath + 1;
+
+		bufIdx = (bufIdx + 7) & ~7;
+		if(bufIdx > bufCap){
+			BYTE* newBuf = (BYTE*)realloc(buf, bufCap*2);
+			if(newBuf == NULL){
+				status = SQLITE_NOMEM;
+				goto exit_free;
+			}
+			buf = newBuf;
+			bufCap *= 2;
+		}
+	}
+
+	if(status != SQLITE_DONE){
+		goto exit_free;
+	}
+
+	exit: {
+		sqlite3_finalize(stmt);
+		*gbuf = buf;
+		*cVideos = count;
+		LeaveCriticalSection(this->cs);
+		return DB_OK;
+	}
+
+	exit_free:{
+		free(buf);
+	}
+	exit_fail:{
+		if(stmt){sqlite3_finalize(stmt);}
+		LeaveCriticalSection(this->cs);
+		return mapSQLiteErr(status);
+	}
+}
 int VenceDB::hasVideoToDownload(bool* hasVideoToDownload){
 	EnterCriticalSection(this->cs);
 	*hasVideoToDownload = false;
